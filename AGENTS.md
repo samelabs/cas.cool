@@ -75,24 +75,6 @@ The primary audience is mobile users. Every interaction must feel as smooth as T
 - Node ≥ 22; install with `npm ci`; standard flow (env vars, migrations, checks) is in `DEVELOPMENT.md`. `npm run build` requires a reachable, migrated database (`/sitemap.xml` prerenders at build time).
 - Tests: `npm test` (unit + API contract), `npm run test:unit` (no DB needed). API contract tests boot their own throwaway `cascool_test` database — never point them at a real one.
 
-## Development Log (DEVLOG.md)
-
-All changes must be logged in `DEVLOG.md` using this format:
-
-```markdown
-### YYYY-MM-DD — [Short Title]
-
-**Context:** Why this change was needed.
-
-**Changes:**
-- Bullet list of what changed (files, schema, behavior)
-
-**Pitfalls / Notes:**
-- Anything tricky future devs should know
-```
-
-Append new entries at the bottom of the Milestone Log section. Do not rewrite history — the log is chronological.
-
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

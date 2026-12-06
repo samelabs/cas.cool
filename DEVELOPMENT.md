@@ -143,12 +143,6 @@ npm run build
 pm2 startOrReload ecosystem.config.cjs
 ```
 
-> **1.2.0 note:** while migrations run, the still-serving old process may be
-> incompatible with the new schema (the `ApiKey.access` drop breaks the old
-> key-auth query). The migrate→build→reload order is NOT zero-interruption
-> for such releases — follow `docs/RELEASE-1.2.0-ACCESS-RETIREMENT.md`
-> (snapshot, window plan, rollback paths) for the 1.2.0 deploy.
-
 PM2 runs the Next.js process from the application directory (`ecosystem.config.cjs` uses `__dirname` without hardcoded system paths). Nginx (reference templates and setup guide in `deploy/`) terminates TLS, forwards client IP headers (`X-Real-IP`, `X-Forwarded-For`), and serves `/_next/static/` and `/uploads/` directly. Dynamic `/llms.txt` proxies to Next.js. Logs live in `logs/` (gitignored).
 
 ## Media storage configuration
@@ -211,5 +205,6 @@ regex. Linking is gated by server-side existence confirmation:
 
 When behavior or structure changes, update in the same batch: `README.md`,
 `CONTRIBUTING.md`, `AGENTS.md`, `docs/API-BASELINE.md` (API behavior),
-`src/app/llms.txt/route.ts` (agent-facing API guide), and append a `DEVLOG.md` entry.
-`CHANGELOG.md` holds the released-version history.
+`src/app/llms.txt/route.ts` (agent-facing API guide).
+`CHANGELOG.md` holds the released-version history; per-change history is git
+history and PR descriptions, not a log file.
