@@ -7,15 +7,13 @@ import { PostDetailClient } from '@/components/posts/PostDetailClient'
 import ViewIncrement from '@/components/posts/ViewIncrement'
 import type { Metadata } from 'next'
 import { getPostByShortCode, getPostChain, getPostReplies, checkFollow } from '@/lib/services/post.service'
+import { getPublicPostPage } from '@/lib/services/public-post-page.service'
 import { jsonLdScript } from '@/lib/utils'
 import { getSiteConfig } from '@/lib/site'
 
-// Request-scoped dedupe: generateMetadata and the page body both read the
-// post — React cache() collapses them into ONE query per (code, viewer)
-// within a single request. Per-request scope only; never shared across
-// users or requests, so personalized state (liked/bookmarked/viewer flags
-// inside the include) stays isolated.
-const getPost = cache((code: string, userId?: string | null) => getPostByShortCode(code, userId))
+// Signed-in metadata and HTML share one post read per (code, viewer).
+// The cache is per request: viewer interactions are never shared.
+const getSignedInPost = cache((code: string, userId: string) => getPostByShortCode(code, userId))
 
 export async function generateMetadata({
   params,
@@ -23,11 +21,8 @@ export async function generateMetadata({
   params: Promise<{ code: string }>
 }): Promise<Metadata> {
   const { code } = await params
-  // Same (code, userId) tuple as the page body so the request-scoped cache
-  // dedupes the post read across metadata + page. getCurrentUser() is
-  // itself React-cache()d (src/lib/auth.ts), so this adds no extra query.
   const me = await getCurrentUser()
-  const post = await getPost(code, me?.id)
+  const post = me ? await getSignedInPost(code, me.id) : (await getPublicPostPage(code))?.post
   const site = await getSiteConfig()
   if (!post) return { title: t.seo.postNotFound }
   // Soft-deleted post: tombstone page renders "deleted" notice with HTTP 200.
@@ -95,23 +90,23 @@ export default async function ShortPostPage({
   const me = await getCurrentUser()
   const isLoggedIn = !!me
 
-  const post = await getPost(code, me?.id)
+  const publicPage = me ? null : await getPublicPostPage(code)
+  const post = me ? await getSignedInPost(code, me.id) : publicPage?.post
   if (!post) notFound()
 
   const main = post
 
-  // Chain, replies and follow-state are independent of each other once the
-  // post is loaded (chain/replies key off post ids; follow keys off the
-  // viewer + authorId) — fetch them in parallel instead of sequentially.
-  // (chain only exists for replies; follow only for logged-in viewers
-  // looking at someone else's post.)
-  const [chainResult, replyResult, authorFollowed] = await Promise.all([
-    post.parentId
-      ? getPostChain(post.id, post.conversationId || post.parentId, me?.id)
-      : Promise.resolve(null),
-    getPostReplies(post.id, me?.id, isLoggedIn ? undefined : 5),
-    me && me.id !== post.authorId ? checkFollow(me.id, post.authorId) : Promise.resolve(false),
-  ])
+  // The guest lookup already includes its bounded discussion. Signed-in
+  // requests still load the fuller discussion and follow-state in parallel.
+  const [chainResult, replyResult, authorFollowed] = publicPage
+    ? [publicPage.chain, publicPage.replies, false] as const
+    : await Promise.all([
+        post.parentId
+          ? getPostChain(post.id, post.conversationId || post.parentId, me?.id)
+          : Promise.resolve(null),
+        getPostReplies(post.id, me?.id),
+        me && me.id !== post.authorId ? checkFollow(me.id, post.authorId) : Promise.resolve(false),
+      ])
   const chainPosts = chainResult ? chainResult.ancestors : []
   const replyFeed = replyResult.posts
 

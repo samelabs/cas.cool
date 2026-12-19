@@ -2,6 +2,7 @@ import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { dropTestDatabase, provisionTestDatabase, sql } from './helpers/db'
 import { startTestServer, stopTestServer } from './helpers/server'
 import { SERVER_URL } from './helpers/env'
+import { api, registerAndLogin } from './helpers/http'
 
 /**
  * Post-detail SEO contract regression (2026-11 perf round).
@@ -47,6 +48,27 @@ describe('post detail SEO contract', () => {
   it('a missing post answers HTTP 404 (never a streamed 200 + noindex)', async () => {
     const res = await fetch(`${SERVER_URL}/p/zzzNope9`)
     expect(res.status).toBe(404)
+  })
+
+  it('keeps public replies, parent context and signed-in pagination distinct', async () => {
+    const viewer = await registerAndLogin('post_scope')
+    await sql(`
+      INSERT INTO "Post" (id, "authorId", "parentId", "conversationId", content, "shortCode", "createdAt", "updatedAt")
+      SELECT 'p_contract_reply_' || n, 'u_contract_1', 'p_contract_1',
+        'p_contract_1', 'Fixture thread reply number ' || n,
+        'Scope00' || n, now() + make_interval(secs => n), now()
+      FROM generate_series(1, 7) AS n
+    `)
+    const a = await api('/p/Cnt00001')
+    const b = await api('/p/Cnt00001', { cookie: viewer.cookie })
+    const child = await api('/p/Scope006')
+    expect([a.status, b.status, child.status]).toEqual([200, 200, 200])
+    const [guest, signed, reply] = await Promise.all([a.text(), b.text(), child.text()])
+    expect(guest).toContain('Fixture thread reply number 5')
+    expect(guest).not.toContain('Fixture thread reply number 6')
+    expect(signed).toContain('Fixture thread reply number 7')
+    expect(reply).toContain('Contract post body 64-17-5')
+    expect(reply).toContain('Fixture thread reply number 6')
   })
 
   it('a soft-deleted post stays a 200 tombstone (reply-chain stability contract)', async () => {

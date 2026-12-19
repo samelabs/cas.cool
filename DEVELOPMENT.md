@@ -145,6 +145,17 @@ pm2 startOrReload ecosystem.config.cjs
 
 PM2 runs the Next.js process from the application directory (`ecosystem.config.cjs` uses `__dirname` without hardcoded system paths). Nginx (reference templates and setup guide in `deploy/`) terminates TLS, forwards client IP headers (`X-Real-IP`, `X-Forwarded-For`), and serves `/_next/static/` and `/uploads/` directly. Dynamic `/llms.txt` proxies to Next.js. Logs live in `logs/` (gitignored).
 
+## Public post read budget
+
+Signed-out `/p/[code]` renders use up to four additional PostgreSQL connections
+per Next.js process, separate from `DB_POOL_MAX`. The public post read waits
+up to eight seconds for a connection and sets a 12-second database statement
+deadline and an 18-second transaction deadline. A client closing the page
+does not directly cancel a PostgreSQL query in the self-hosted Next.js runtime;
+these limits bound the work without shortening the limits for signed-in
+visitors, REST, MCP, writes or other pages. Size the database connection budget
+for both pools when deploying additional Next.js processes.
+
 ## Media storage configuration
 
 Media roots are **server runtime** configuration, read from the process
