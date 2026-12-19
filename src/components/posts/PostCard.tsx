@@ -346,13 +346,16 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
           )}
 
           {post.quotedPost && (
-            <Link
-              href={postUrl(post.quotedPost)}
-              scroll={false}
-              prefetch={false}
-              onClick={(e) => e.stopPropagation()}
-              className="relative z-10 mt-3 block rounded-xl border border-line/60 p-3 transition-colors hover:bg-surface-hover"
-            >
+            <div className="relative z-10 mt-3 rounded-xl border border-line/60 p-3 transition-colors hover:bg-surface-hover">
+              {/* The card action and author links are siblings. Nested
+                  anchors are rewritten by the browser before hydration. */}
+              <Link
+                href={postUrl(post.quotedPost)}
+                scroll={false}
+                prefetch={false}
+                aria-label={t.postCard.openQuotedPost}
+                className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-brand"
+              />
             {post.quotedPost.deletedAt ? (
               <p className="text-base italic leading-relaxed text-ink-faint">
                 {t.postCard.deleted}
@@ -364,13 +367,12 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
                 <Link
                   href={`/u/${post.quotedPost.author.username}`}
                   prefetch={false}
-                  onClick={(e) => e.stopPropagation()}
-                  className="font-semibold text-ink hover:underline"
+                  className="relative z-10 font-semibold text-ink hover:underline"
                 >
                   {post.quotedPost.author.displayName || post.quotedPost.author.username}
                 </Link>
                 {post.quotedPost.author.verificationStatus === 'verified' && <VerifiedBadge className="h-3.5 w-3.5 text-brand" />}
-                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} onClick={(e) => e.stopPropagation()} className="text-ink-faint hover:underline">@{post.quotedPost.author.username}</Link>
+                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 text-ink-faint hover:underline">@{post.quotedPost.author.username}</Link>
                 <span className="text-ink-faint">·</span>
                 <span className="text-ink-faint">{timeAgo(post.quotedPost.createdAt)}</span>
               </div>
@@ -390,7 +392,7 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
               )}
               </>
             )}
-            </Link>
+            </div>
           )}
 
           <div className="relative z-10 mt-2 text-ink-faint">
