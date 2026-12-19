@@ -1,9 +1,10 @@
 # Changelog
 
 All notable changes to CAS.cool are documented here.
-The open-source release is v1.0.0. Subsequent releases run iterative
-versions (1.1.x, then 1.2.x) where the patch number increments with each
-deploy that changes user-visible or operational behaviour.
+The open-source release is v1.0.0. Change notes are added for approved
+versioned releases; a restart or redeploy of the same version does not create
+a new release. See the [release runbook](deploy/RELEASE.md) for versioning,
+tagging and deployment.
 
 ## [1.2.1] — 2026-10-31
 

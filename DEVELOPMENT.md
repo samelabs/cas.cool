@@ -1,8 +1,8 @@
 # Development Workflow — Standard Flow
 
-The canonical, verified way to set up and check this repository. Everything
-below was executed end-to-end on 2026-10-27 on a clean checkout. If reality
-drifts from this file, fix the file in the same change.
+The standard way to set up and check this repository. For publishing and
+operating the live CAS.cool site, use the [release runbook](deploy/RELEASE.md).
+If actual behavior drifts from the docs, update them in the same change.
 
 ## Prerequisites
 
@@ -133,17 +133,11 @@ npm run db:deploy
 npm run dev            # http://localhost:3000
 ```
 
-## Production deploy (server)
+## Production releases
 
-```bash
-npm ci
-npm run db:generate
-npm run db:deploy      # if new migrations
-npm run build
-pm2 startOrReload ecosystem.config.cjs
-```
-
-PM2 runs the Next.js process from the application directory (`ecosystem.config.cjs` uses `__dirname` without hardcoded system paths). Nginx (reference templates and setup guide in `deploy/`) terminates TLS, forwards client IP headers (`X-Real-IP`, `X-Forwarded-For`), and serves `/_next/static/` and `/uploads/` directly. Dynamic `/llms.txt` proxies to Next.js. Logs live in `logs/` (gitignored).
+The [release runbook](deploy/RELEASE.md) is the authority for the Git, tag,
+verification and rollback steps. [Reverse proxy setup](deploy/README.md) and
+media configuration below apply to the runtime, not the release procedure.
 
 ## Media storage configuration
 
@@ -170,10 +164,9 @@ Rules:
   exists.
 
 Keep both roots in persistent storage across releases and include them in
-backups. During the closure release window, pause writes and handle legacy
-public verification files once: establish their private ownership records,
-update references, remove public copies and clear any cached public URLs,
-then verify owner/admin reads before reopening writes.
+backups. Any future migration that changes public or private media paths needs
+a specific storage verification and recovery plan; it is not part of every
+release.
 
 ## Never commit
 

@@ -67,8 +67,8 @@ The primary audience is mobile users. Every interaction must feel as smooth as T
 - Do not keep runtime compatibility branches for retired schema or API behavior. Migrate data and update the contract directly.
 
 ### Deployment
-- Build with `npm run build`; production server manages the Next.js process behind a reverse proxy.
-- Reverse proxy (e.g. Nginx) serves `/_next/static/` and `/uploads/` directly (not through Node.js).
+- Build with `npm run build`. Live CAS.cool deployments use the exact-SHA executor described in [deploy/RELEASE.md](deploy/RELEASE.md).
+- The reverse proxy serves shared public `/uploads/` and routes Next.js requests to the running release; see [deploy/README.md](deploy/README.md).
 - **Never commit `.env`, `public/uploads/`, `logs/`, or `node_modules/`.**
 
 ### Toolchain

@@ -1,13 +1,15 @@
 # Deployment Templates & Reverse Proxy Guide
 
-This directory contains configuration templates for running `cascool` in production behind an Nginx reverse proxy.
+This directory contains reference configurations for running `cascool` behind Nginx.
+For updating the live CAS.cool deployment, follow the [release runbook](RELEASE.md).
+These templates are for operator setup; do not overwrite a running configuration during a routine release.
 
 ## Files
 
 - `nginx.conf.template`: Parameterized Nginx configuration template without hardcoded environment paths or secrets.
 - `cas.cool.nginx.conf`: Reference instance configuration.
 
-## Setup & Migration Instructions
+## Reverse proxy setup for a new installation
 
 1. **Copy Template:**
    ```bash
