@@ -12,6 +12,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { promises as fsp } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DeployRefused, deploy, preflight } from '../scripts/release/executor.mjs'
@@ -33,9 +35,9 @@ interface ScriptedIo {
     migrateFails: boolean
     manifestWriteFails: boolean
     healthOk: boolean
+    previousHealthOk: boolean
     migrationDiff: string[]
     destructiveSql: boolean
-    alivePids: Set<number>
   }
 }
 
@@ -47,19 +49,19 @@ function makeIo(): ScriptedIo {
     migrateFails: false,
     manifestWriteFails: false,
     healthOk: true,
+    previousHealthOk: true,
     migrationDiff: [],
     destructiveSql: false,
-    alivePids: new Set(),
   }
   const exec = async (cmd: string) => {
     calls.push(cmd)
     if (cmd.startsWith('mkdir -p ')) {
-      await fsp.mkdir(cmd.slice('mkdir -p '.length), { recursive: true })
+      for (const dir of cmd.slice('mkdir -p '.length).split(' ')) await fsp.mkdir(dir, { recursive: true })
       return { code: 0, stdout: '', stderr: '' }
     }
-    if (cmd.startsWith('git archive')) {
+    if (cmd.includes(' archive ') && cmd.includes('tar -x')) {
       // simulate the tar extraction step: the target dir comes to life
-      const dir = cmd.match(/-C (\S+)/)?.[1]
+      const dir = cmd.match(/tar -x -C (\S+)/)?.[1]
       if (dir) await fsp.mkdir(dir, { recursive: true })
       return { code: 0, stdout: '', stderr: '' }
     }
@@ -108,10 +110,11 @@ function makeIo(): ScriptedIo {
     now: () => 1_700_000_000_000,
     sleep: async () => {}, // tests never actually wait
     selfPid: () => 4242,
-    pidAlive: (pid: number) => controls.alivePids.has(pid),
     exists: (p: string) => fsp.access(p).then(() => true, () => false),
+    writeExclusive: (p: string, value: unknown) =>
+      fsp.writeFile(p, JSON.stringify(value), { flag: 'wx', mode: 0o600 }),
     readFile: async (p: string) => {
-      if (p.endsWith('BUILD_ID')) return 'test-build-id\n'
+      if (p.endsWith('BUILD_ID') && !await fsp.access(p).then(() => true, () => false)) return 'test-build-id\n'
       return fsp.readFile(p, 'utf8')
     },
     readJson: async (p: string) => JSON.parse(await fsp.readFile(p, 'utf8')),
@@ -129,15 +132,19 @@ function makeIo(): ScriptedIo {
     readdir: (p: string) => fsp.readdir(p),
     currentReleaseDir: async () => `${root}/releases/aaaaaaa`,
     diskFreeMb: async () => 20000,
+    releaseSizeMiB: async () => 1105,
+    archiveSizeMiB: async () => 3,
+    sameFile: async (a: string, b: string) => (await fsp.readFile(a)).equals(await fsp.readFile(b)),
+    realpath: async (p: string) => fsp.realpath(p),
     pendingMigrations: async () => 0,
     migrationHead: async () => (controls.destructiveSql ? '20261112_drop_x' : '20261110230000_x'),
     stopApp: async () => calls.push('STOP-APP'),
     restartApp: async (dir: string) => calls.push(`RESTART-APP ${dir}`),
     appDbConnections: async () => 0,
     recordBaseline: async () => calls.push('RECORD-BASELINE'),
-    healthProbe: async (probe: { name: string }) => {
+    healthProbe: async (probe: { name: string; expectedDir?: string }) => {
       calls.push(`PROBE ${probe.name}`)
-      return controls.healthOk
+      return probe.expectedDir?.endsWith('/aaaaaaa') ? controls.previousHealthOk : controls.healthOk
     },
   }
   return { io, calls, controls }
@@ -217,7 +224,7 @@ describe('admission gates', () => {
   it('refuses when free disk is below the floor', async () => {
     const s = makeIo()
     s.io.diskFreeMb = async () => 100
-    const err = await refuse(preflight({ ...opts, minFreeMb: 8000 }, s.io))
+    const err = await refuse(preflight(opts, s.io))
     expect(err.code).toBe('DISK_LOW')
   })
 
@@ -418,6 +425,35 @@ describe('health-check and rollback decisions', () => {
     expect(journal.phases.at(-1)?.phase).toBe('needs-manual')
   })
 
+  it('does not declare recovery or clear its write-stop flag when the prior app is not healthy', async () => {
+    const s = makeIo()
+    s.controls.migrationDiff = ['prisma/migrations/20261112_add/migration.sql']
+    s.controls.healthOk = false
+    s.controls.previousHealthOk = false
+    const err = await refuse(deploy({ ...opts, withMaintenance: true }, s.io))
+    expect(err.code).toBe('SWITCH_RECOVERY_FAILED')
+    expect(await exists(`${root}/shared/maintenance.flag`)).toBe(true)
+    expect(await exists(`${root}/releases/aaaaaaa/.env`)).toBe(true)
+    expect(await exists(`${root}/releases/.deploy-lock`)).toBe(false)
+  })
+
+  it('binds the acceptance to the actual running target and checks the prior target after rollback', async () => {
+    const s = makeIo()
+    const attempts: string[] = []
+    const normal = s.io.healthProbe
+    s.io.healthProbe = async (probe: { name: string; expectedDir?: string; buildId?: string }) => {
+      if (probe.name === 'runtime-identity') {
+        attempts.push(`${probe.expectedDir}|${probe.buildId}`)
+        return !probe.expectedDir?.endsWith('/bbbbbbb') // wrong live cwd, while all URLs still return 200
+      }
+      return normal(probe)
+    }
+    expect((await refuse(deploy(opts, s.io))).code).toBe('HEALTH_FAILED_ROLLED_BACK')
+    expect(attempts).toEqual([
+      `${root}/releases/bbbbbbb|test-build-id`, `${root}/releases/aaaaaaa|test-build-id`,
+    ])
+  })
+
   it('successful deploy writes a manifest with sha, buildId and acceptance', async () => {
     const s = makeIo()
     const result = await deploy(opts, s.io)
@@ -447,23 +483,38 @@ describe('retention and concurrency', () => {
     expect(remaining).toEqual(['aaaaaaa', 'bbbbbbb'])
   })
 
-  it('refuses a concurrent deploy while the lock holder is alive, reclaims a stale lock', async () => {
+  it('admits exactly one simultaneous release on an initially unlocked directory', async () => {
     const s = makeIo()
-    await fsp.writeFile(`${root}/releases/.deploy-lock`, JSON.stringify({ pid: 999, sha: 'zzz', ts: 1 }))
-    s.controls.alivePids.add(999)
-    const err = await refuse(deploy(opts, s.io))
-    expect(err.code).toBe('DEPLOY_LOCKED')
-
-    const s2 = makeIo() // pid 999 not alive here
-    const result = await deploy(opts, s2.io)
-    expect(result.ok).toBe(true)
+    const path = `${root}/releases/.deploy-lock`
+    const realExists = s.io.exists
+    // On the old check-then-write path, make both contenders observe "free".
+    // The exclusive create path never consults exists() to claim the lock.
+    let readers = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    s.io.exists = async (p: string) => {
+      if (p !== path) return realExists(p)
+      if (++readers === 2) release()
+      await gate
+      return false
+    }
+    const results = await Promise.allSettled([deploy(opts, s.io), deploy(opts, s.io)])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { code: 'DEPLOY_LOCKED' },
+    })
+    expect(s.calls.filter((c) => c.startsWith('RESTART-APP'))).toHaveLength(1)
   })
 
-  it('a corrupt (unreadable) lock file is treated as stale and reclaimed', async () => {
-    const s = makeIo()
-    await fsp.writeFile(`${root}/releases/.deploy-lock`, 'not-json{')
-    const result = await deploy(opts, s.io)
-    expect(result.ok).toBe(true)
+  it('refuses to reclaim an active, stale-looking, or unreadable lock and leaves it intact', async () => {
+    const lock = `${root}/releases/.deploy-lock`
+    for (const value of [JSON.stringify({ pid: 999, sha: 'b'.repeat(40), ts: 1 }), 'not-json{', '']) {
+      await fsp.writeFile(lock, value)
+      const s = makeIo()
+      expect((await refuse(deploy(opts, s.io))).code).toBe('DEPLOY_LOCKED')
+      expect(await fsp.readFile(lock, 'utf8')).toBe(value)
+      expect(s.calls.find((c) => /mkdir|npm ci|STOP-APP|RESTART-APP/.test(c))).toBeUndefined()
+    }
   })
 
   it('an interrupted deploy (state journal present) requires explicit --resume', async () => {
@@ -512,13 +563,181 @@ describe('pm2 start failure after delete restores the previous release', () => {
     expect(await exists(`${root}/releases/.deploy-lock`)).toBe(false)
   })
 
-  it('switch failure where the previous release ALSO cannot start reports APP DOWN', async () => {
+  it('switch failure with both start attempts failing requires manual intervention', async () => {
     const s = makeIo()
-    s.io.restartApp = async () => {
-      throw new Error('pm2 down entirely')
+    const attempts: string[] = []
+    s.io.restartApp = async (dir: string) => {
+      attempts.push(dir)
+      throw new Error('pm2 start failed')
     }
     const err = await refuse(deploy(opts, s.io))
     expect(err.code).toBe('SWITCH_FAILED')
-    expect(err.message).toContain('APP IS DOWN')
+    expect(err.message).toContain('manual intervention required')
+    expect(err.detail).toMatchObject({
+      recovery: { previousRestarted: false, restartError: 'Error: pm2 start failed' },
+    })
+    expect(attempts).toEqual([`${root}/releases/bbbbbbb`, `${root}/releases/aaaaaaa`])
   })
+})
+
+async function retainedFixture() {
+  const dir = `${root}/releases/bbbbbbb`
+  for (const p of ['.next', 'node_modules/next/dist/bin', 'public']) await fsp.mkdir(`${dir}/${p}`, { recursive: true })
+  for (const p of ['uploads', 'private-uploads']) await fsp.mkdir(`${root}/shared/${p}`)
+  await fsp.symlink(`${root}/shared/uploads`, `${dir}/public/uploads`)
+  await fsp.symlink(`${root}/shared/private-uploads`, `${dir}/private-uploads`)
+  await fsp.copyFile(`${root}/releases/aaaaaaa/.env`, `${dir}/.env`)
+  await fsp.writeFile(`${dir}/node_modules/next/dist/bin/next`, 'runtime marker')
+  await fsp.writeFile(`${dir}/.next/BUILD_ID`, 'retained-build\n')
+  const manifest = { schema: 1, sha: TGT_FULL, buildId: 'retained-build', migrationHeadAfter: '20261110230000_x', acceptance: { ok: true } }
+  await fsp.writeFile(`${dir}/deploy-manifest.json`, JSON.stringify(manifest))
+  return { dir, manifest }
+}
+
+describe('operation-specific disk budgets', () => {
+  it('admits a new build at 4099 MiB with the observed 1105 MiB tree and 3 MiB archive', async () => {
+    const s = makeIo()
+    s.io.diskFreeMb = async () => 4099
+    const pre = await preflight(opts, s.io)
+    expect(pre.mode).toBe('build')
+    expect(pre.space).toMatchObject({ measuredRuntimeMiB: 1105, runtimeMiB: 1152, buildMiB: 2304, scratchMiB: 768, reserveMiB: 1024 })
+    expect(pre.space.releases.requiredMiB).toBe(4099)
+    expect((await deploy(opts, s.io)).ok).toBe(true)
+    const build = s.calls.filter((c) => /npm ci|prisma generate|npm run build/.test(c) && c.includes('cd '))
+    expect(build).toHaveLength(3)
+    expect(build.every((c) => c.includes('.release-build/tmp') && c.includes('.release-build/npm'))).toBe(true)
+    expect(await exists(`${root}/releases/bbbbbbb/.release-build`)).toBe(false)
+  })
+
+  it('raises the build budget with the measured tree and refuses one MiB below it', async () => {
+    const s = makeIo()
+    s.io.releaseSizeMiB = async () => 2400
+    s.io.archiveSizeMiB = async () => 15
+    s.io.diskFreeMb = async () => 6606
+    const error = await refuse(deploy(opts, s.io))
+    expect(error.code).toBe('DISK_LOW')
+    expect(error.detail).toMatchObject({ requiredMiB: 6607, freeMiB: 6606 })
+    expect(s.calls.find((c) => /npm ci|STOP-APP|RESTART-APP/.test(c))).toBeUndefined()
+  })
+
+  it('checks the shared ledger independently, and refuses invalid measurement', async () => {
+    const s = makeIo()
+    s.io.diskFreeMb = async (p: string) => p.endsWith('/shared') ? 127 : 5000
+    expect((await refuse(preflight(opts, s.io))).detail).toMatchObject({ stage: 'release ledger', requiredMiB: 128 })
+    s.io.releaseSizeMiB = async () => 0
+    expect((await refuse(preflight(opts, s.io))).code).toBe('DISK_MEASURE_FAILED')
+  })
+
+  it('fails before builds or switches if disk fills between admission and npm ci', async () => {
+    const s = makeIo()
+    s.io.diskFreeMb = async (p: string) => p.endsWith('/bbbbbbb') ? 2000 : 6480
+    const error = await refuse(deploy(opts, s.io))
+    expect(error.code).toBe('DISK_LOW')
+    expect(error.detail).toMatchObject({ stage: 'before npm ci' })
+    expect(s.calls.find((c) => /npm ci|STOP-APP|RESTART-APP/.test(c))).toBeUndefined()
+    expect(await fsp.readFile(`${root}/releases/aaaaaaa/.env`, 'utf8')).toBe('DATABASE_URL=postgres://test\n')
+    expect(await exists(`${root}/releases/bbbbbbb/.release-build`)).toBe(false)
+  })
+})
+
+describe('verified retained switches', () => {
+  it('uses the same CI/PM2/health route without rebuild or artifact mutation; 512 MiB is enough', async () => {
+    const { dir, manifest } = await retainedFixture()
+    const s = makeIo()
+    s.io.diskFreeMb = async () => 512
+    s.io.releaseSizeMiB = async () => { throw new Error('must not size a quiet switch as a build') }
+    expect((await refuse(preflight(opts, s.io))).code).toBe('RELEASE_ALREADY_EXISTS')
+    const result = await deploy({ ...opts, reuseBuilt: true }, s.io)
+    expect(result.manifest).toMatchObject({ mode: 'retained', buildId: 'retained-build', acceptance: { ok: true } })
+    expect(s.calls).toContain(`RESTART-APP ${dir}`)
+    expect(s.calls.filter((c) => c.startsWith('PROBE '))).toHaveLength(5)
+    expect(s.calls.find((c) => /archive |npm ci|npm run build|prisma (generate|migrate deploy)|cp -p/.test(c))).toBeUndefined()
+    expect(JSON.parse(await fsp.readFile(`${dir}/deploy-manifest.json`, 'utf8'))).toEqual(manifest)
+    expect(await exists(`${root}/releases/aaaaaaa`)).toBe(true)
+  })
+
+  it('fails closed on changed environment, database head, or insufficient switch space', async () => {
+    const { dir } = await retainedFixture()
+    const s = makeIo()
+    s.io.diskFreeMb = async () => 511
+    const o = { ...opts, reuseBuilt: true }
+    expect((await refuse(preflight(o, s.io))).detail).toMatchObject({ stage: 'retained switch', requiredMiB: 512 })
+    await fsp.writeFile(`${dir}/.env`, 'not the current environment')
+    const wrongEnv = await refuse(preflight(o, s.io))
+    expect(wrongEnv.code).toBe('RETAINED_NOT_VERIFIED')
+    expect(wrongEnv.message).not.toContain('not the current environment')
+    await fsp.copyFile(`${root}/releases/aaaaaaa/.env`, `${dir}/.env`)
+    s.io.migrationHead = async () => 'unexpected_head'
+    expect((await refuse(preflight(o, s.io))).code).toBe('RETAINED_SCHEMA_MISMATCH')
+    s.controls.migrationDiff = ['prisma/migrations/new/migration.sql']
+    expect((await refuse(preflight(o, s.io))).code).toBe('RETAINED_SCHEMA_MISMATCH')
+    s.controls.migrationDiff = ['prisma/schema.prisma']
+    expect((await refuse(preflight(o, s.io))).code).toBe('RETAINED_SCHEMA_MISMATCH')
+    s.controls.migrationDiff = []
+    s.io.pendingMigrations = async () => null
+    expect((await refuse(preflight(o, s.io))).code).toBe('CURRENT_SCHEMA_UNVERIFIED')
+  })
+
+  it('rejects wrong CI or a mismatched BUILD_ID and does not rebuild', async () => {
+    const { dir } = await retainedFixture()
+    const s = makeIo()
+    s.controls.checkRuns = []
+    const o = { ...opts, reuseBuilt: true }
+    expect((await refuse(preflight(o, s.io))).code).toBe('CI_NO_RESULT')
+    s.controls.checkRuns = GOOD_CHECK
+    await fsp.writeFile(`${dir}/.next/BUILD_ID`, 'different')
+    expect((await refuse(preflight(o, s.io))).code).toBe('RETAINED_NOT_VERIFIED')
+  })
+
+  it('failed retained health restores previous app, leaves pre-existing maintenance and artifacts unchanged', async () => {
+    const { dir, manifest } = await retainedFixture()
+    const s = makeIo()
+    s.controls.healthOk = false
+    await fsp.writeFile(`${root}/shared/maintenance.flag`, 'operator gate')
+    expect((await refuse(deploy({ ...opts, reuseBuilt: true }, s.io))).code).toBe('HEALTH_FAILED_ROLLED_BACK')
+    expect(s.calls.filter((c) => c.startsWith('RESTART-APP')).at(-1)).toBe(`RESTART-APP ${root}/releases/aaaaaaa`)
+    expect(await fsp.readFile(`${root}/shared/maintenance.flag`, 'utf8')).toBe('operator gate')
+    expect(JSON.parse(await fsp.readFile(`${dir}/deploy-manifest.json`, 'utf8'))).toEqual(manifest)
+  })
+
+  it('refuses to resume over an accepted release and never deletes it', async () => {
+    const { dir } = await retainedFixture()
+    const s = makeIo()
+    await fsp.writeFile(`${dir}/.deploy-state.json`, JSON.stringify({ phases: [{ phase: 'prepared' }] }))
+    expect((await refuse(deploy({ ...opts, resume: true }, s.io))).code).toBe('DEPLOY_INTERRUPTED')
+    expect(await exists(`${dir}/deploy-manifest.json`)).toBe(true)
+  })
+})
+
+it('never restarts the old release when switch fails after destructive migration', async () => {
+  const s = makeIo()
+  s.controls.migrationDiff = ['prisma/migrations/drop/migration.sql']
+  s.controls.destructiveSql = true
+  const starts: string[] = []
+  s.io.restartApp = async (dir: string) => { starts.push(dir); throw new Error('switch failed') }
+  expect((await refuse(deploy({ ...opts, withMaintenance: true }, s.io))).code).toBe('SWITCH_FAILED_NO_ROLLBACK')
+  expect(starts).toEqual([`${root}/releases/bbbbbbb`])
+  expect(await exists(`${root}/shared/maintenance.flag`)).toBe(true)
+})
+
+it('CLI recognizes --reuse-built and refuses mixing it with --resume before any live checks', () => {
+  const cli = fileURLToPath(new URL('../scripts/release/cli.mjs', import.meta.url))
+  const result = spawnSync(process.execPath, [cli, 'preflight', '--sha', TGT_FULL, '--reuse-built', '--resume'], {
+    encoding: 'utf8', timeout: 3000,
+  })
+  expect(result.status).toBe(2)
+  expect(result.stderr).toContain('mutually exclusive')
+})
+
+it('a journal write running out of space after switch re-registers the previous release', async () => {
+  const s = makeIo()
+  const writeJson = s.io.writeJson
+  s.io.writeJson = async (p: string, v: { phases?: { phase: string }[] }) => {
+    if (v.phases?.at(-1)?.phase === 'switched') throw new Error('ENOSPC')
+    return writeJson(p, v)
+  }
+  expect((await refuse(deploy(opts, s.io))).code).toBe('ACCEPTANCE_FAILED_ROLLED_BACK')
+  expect(s.calls.filter((c) => c.startsWith('RESTART-APP'))).toEqual([
+    `RESTART-APP ${root}/releases/bbbbbbb`, `RESTART-APP ${root}/releases/aaaaaaa`,
+  ])
 })

@@ -16,6 +16,7 @@ import {
 import { chemicalPostWhere } from '@/lib/chemistry/post-feed'
 import { attachPostChemical, attachPostChemicals } from '@/lib/chemistry/post-views'
 import type { TimelineQuery as CoreTimelineQuery } from '@/lib/services/post-core.service'
+import type { Prisma } from '@prisma/client'
 import type { SafePost } from '@/lib/types'
 
 export { checkFollow, PostServiceError } from '@/lib/services/post-core.service'
@@ -49,9 +50,10 @@ export async function getTimelinePage(params: TimelineQuery): Promise<FeedPage> 
 export async function getPostByShortCode(
   shortCode: string,
   currentUserId?: string | null,
+  db?: Pick<Prisma.TransactionClient, 'post'>,
 ): Promise<SafePost | null> {
-  const post = await getCorePostByShortCode(shortCode, currentUserId)
-  return post ? attachPostChemical(post) : null
+  const post = await getCorePostByShortCode(shortCode, currentUserId, db)
+  return post ? attachPostChemical(post, db) : null
 }
 
 export async function getPostById(
@@ -67,15 +69,16 @@ export async function getPostChain(
   conversationId: string | null,
   currentUserId?: string | null,
   options?: { limit?: number; cursor?: string | null },
+  db?: Pick<Prisma.TransactionClient, '$queryRaw' | 'post'>,
 ): Promise<{
   ancestors: SafePost[]
   hasMoreAncestors: boolean
   oldestAncestorId: string | null
   nextAncestorCursor: string | null
 }> {
-  const result = await getCorePostChain(postId, conversationId, currentUserId, options)
+  const result = await getCorePostChain(postId, conversationId, currentUserId, options, db)
   return {
-    ancestors: await attachPostChemicals(result.ancestors),
+    ancestors: await attachPostChemicals(result.ancestors, db),
     hasMoreAncestors: result.hasMoreAncestors,
     oldestAncestorId: result.oldestAncestorId,
     nextAncestorCursor: result.nextAncestorCursor,
@@ -86,7 +89,8 @@ export async function getPostReplies(
   postId: string,
   currentUserId?: string | null,
   limit?: number,
+  db?: Pick<Prisma.TransactionClient, 'bookmark' | 'post'>,
 ): Promise<FeedPage> {
-  const page = await getCorePostReplies(postId, currentUserId, limit)
-  return { posts: await attachPostChemicals(page.posts), nextCursor: page.nextCursor }
+  const page = await getCorePostReplies(postId, currentUserId, limit, db)
+  return { posts: await attachPostChemicals(page.posts, db), nextCursor: page.nextCursor }
 }

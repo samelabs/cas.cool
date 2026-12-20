@@ -32,26 +32,18 @@ export const userSelect = {
  * (`@/lib/chemistry/post-views`), so no per-post Chemical query exists.
  */
 export function postInclude(currentUserId?: string | null) {
-  const uid = currentUserId ?? '__no_user__'
-  return {
-    author: { select: userSelect },
-    quotedPost: { include: postIncludeNested(uid) },
-    // Engagement counts read from denormalized columns (likeCount, replyCount,
-    // repostCount, bookmarkCount) — top-level scalar fields, included by default.
-    // No _count subqueries needed (H3/M14).
-    likes: { where: { userId: uid }, select: { id: true } },
-    reposts: { where: { userId: uid }, select: { id: true } },
-    bookmarks: { where: { userId: uid }, select: { id: true } },
-  } as const
-}
+  // A guest cannot have viewer-specific interaction state. Leaving these
+  // relations out also avoids empty SQL lookups for each post/quote batch.
+  const viewerLookup = currentUserId
+    ? { where: { userId: currentUserId }, select: { id: true } } as const
+    : undefined
+  const viewerState = { likes: viewerLookup, reposts: viewerLookup, bookmarks: viewerLookup }
 
-function postIncludeNested(currentUserId?: string | null) {
-  const uid = currentUserId ?? '__no_user__'
   return {
     author: { select: userSelect },
-    likes: { where: { userId: uid }, select: { id: true } },
-    reposts: { where: { userId: uid }, select: { id: true } },
-    bookmarks: { where: { userId: uid }, select: { id: true } },
+    quotedPost: { include: { author: { select: userSelect }, ...viewerState } },
+    // Engagement counts remain in the Post columns for every viewer.
+    ...viewerState,
   } as const
 }
 

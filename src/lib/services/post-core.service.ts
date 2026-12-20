@@ -13,7 +13,7 @@ import { cache } from 'react'
 import { prisma } from '@/lib/db'
 import { postInclude, serializePost } from '@/lib/serialize'
 import { normalizePageSize, encodeAncestorCursor, decodeAndValidateAncestorCursor } from '@/lib/pagination'
-import { getFeed, getNewPosts, FEED_PAGE_SIZE, type FeedFilter, type FeedResult } from '@/lib/feed'
+import { getFeed, getNewPosts, getPostReplyFeed, FEED_PAGE_SIZE, type FeedFilter, type FeedResult } from '@/lib/feed'
 import type { CorePost } from '@/lib/types'
 import type { Prisma } from '@prisma/client'
 
@@ -191,8 +191,9 @@ export async function getTimelinePage(params: TimelineQuery): Promise<FeedPage> 
 export async function getPostByShortCode(
   shortCode: string,
   currentUserId?: string | null,
+  db: Pick<Prisma.TransactionClient, 'post'> = prisma,
 ): Promise<CorePost | null> {
-  const post = await prisma.post.findUnique({
+  const post = await db.post.findUnique({
     where: { shortCode },
     include: postInclude(currentUserId ?? undefined),
   })
@@ -233,6 +234,7 @@ export async function getPostChain(
   _conversationId?: string | null,
   currentUserId?: string | null,
   options?: GetPostChainOptions,
+  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'post'> = prisma,
 ): Promise<PostChainResult> {
   const limit = Math.max(1, Math.min(50, options?.limit ?? 20))
   let startFromId = postId
@@ -247,7 +249,7 @@ export async function getPostChain(
     startFromId = verified.boundaryAncestorId
   }
 
-  const rows = await prisma.$queryRaw<Array<{ id: string; parentId: string | null; depth: number }>>`
+  const rows = await db.$queryRaw<Array<{ id: string; parentId: string | null; depth: number }>>`
     WITH RECURSIVE ancestor_walk AS (
       SELECT id, "parentId", 1 as depth
       FROM "Post"
@@ -280,7 +282,7 @@ export async function getPostChain(
     : null
 
   const ancestorIds = selectedRows.map((r) => r.id)
-  const ancestors = await prisma.post.findMany({
+  const ancestors = await db.post.findMany({
     where: { id: { in: ancestorIds } },
     include: postInclude(currentUserId ?? undefined),
   })
@@ -308,14 +310,9 @@ export async function getPostReplies(
   postId: string,
   currentUserId?: string | null,
   limit?: number,
+  db?: Pick<Prisma.TransactionClient, 'bookmark' | 'post'>,
 ): Promise<FeedPage> {
-  const result = await getFeed({
-    sort: 'latest',
-    filter: { childOf: postId },
-    order: 'asc',
-    take: limit ?? FEED_PAGE_SIZE,
-    userId: currentUserId ?? undefined,
-  })
+  const result = await getPostReplyFeed(postId, limit ?? FEED_PAGE_SIZE, currentUserId ?? undefined, db)
   return { posts: result.posts.map(serializePost), nextCursor: result.nextCursor }
 }
 

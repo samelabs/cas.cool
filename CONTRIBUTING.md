@@ -12,19 +12,17 @@ Thank you for your interest in contributing. This document covers the essentials
 ### Install & Run
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/samelabs/cas.cool.git
 cd cas.cool
 
-npm install
+npm ci
 
-# Database
-createdb cascool
-npx prisma migrate deploy
-npx prisma generate
-
-# Environment
+# Environment and local database
 cp .env.example .env
-# Fill in DATABASE_URL and JWT_SECRET
+# Fill in DATABASE_URL and JWT_SECRET before running Prisma.
+createdb cascool
+npm run db:generate
+npm run db:deploy
 
 # Run
 npm run dev
@@ -110,15 +108,16 @@ npm run build
 ```
 
 See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the full standard flow
-(environment, install, migrations, deploy).
+(environment, install, migrations and tests).
 
 ## Pull Request Process
 
-1. **Branch** from `main` (`git checkout -b feature/your-feature`)
-2. **Lint**: ensure `npm run lint` passes
-3. **Build**: ensure `npm run build` succeeds
-4. **Commit**: clear messages with type prefix (`feat:`, `fix:`, `refactor:`, `docs:`)
-5. **PR**: describe what changed and why
+1. Start clean, fetch `origin/main` and create a branch for one topic.
+2. Run the checks in [DEVELOPMENT.md](DEVELOPMENT.md#checks) on disposable data.
+3. Review the staged diff, run `git diff --cached --check`, and commit with a clear type prefix.
+4. Push the task branch and open a PR into `main`. Include the scope and actual verification and wait for `CI / checks`.
+
+Approved releases follow the [release runbook](deploy/RELEASE.md); a PR or a branch push is not a deployment.
 
 ### Commit Message Format
 

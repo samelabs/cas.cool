@@ -1,6 +1,6 @@
 /**
  * Release executor — the gated pipeline behind cas.cool's existing
- * release-directory deployment (git-archive build → atomic symlink swap →
+ * release-directory deployment (git-archive build or verified retained build →
  * PM2 re-register). This module is pure orchestration: every side effect
  * (shell, HTTP, filesystem, GitHub API, clock) arrives through an injected
  * `io` object so tests can drive it against temp directories and scripted
@@ -13,7 +13,7 @@
  *    check name, and every considered check run must match that same SHA
  *  - preflight/dry-run never invokes build, install, migration or service
  *    commands — the code path simply does not contain them
- *  - a failed health check rolls back the symlink for backward-compatible
+ *  - a failed health check re-registers the previous release for backward-compatible
  *    deploys, but NEVER blind-rolls-back code after a destructive migration
  *  - the machine-readable manifest is written BEFORE the switch; a manifest
  *    write failure aborts the deploy with the online version untouched
@@ -105,16 +105,15 @@ export async function ciGate(fullSha, requiredCheck, io) {
  * @returns {Promise<{cls: string, added: string[], destructive: string[]}>}
  */
 export async function classifyMigrations(currentSha, targetSha, io, repoDir = '.') {
-  if (!currentSha) return { cls: MIGRATION_CLASS.NONE, added: [], destructive: [] }
-  const r = await io.exec(`git -C ${repoDir} diff --name-only ${currentSha} ${targetSha} -- prisma/migrations`)
+  if (!currentSha) return { cls: MIGRATION_CLASS.NONE, added: [], destructive: [], schemaChanged: false }
+  const r = await io.exec(`git -C ${repoDir} diff --name-only ${currentSha} ${targetSha} -- prisma/migrations prisma/schema.prisma prisma.config.ts`)
   if (r.code !== 0) {
     throw new DeployRefused('MIGRATION_DIFF_FAILED', 'git diff of migration dirs failed', r.stderr)
   }
-  const added = r.stdout
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.endsWith('migration.sql'))
-  if (added.length === 0) return { cls: MIGRATION_CLASS.NONE, added, destructive: [] }
+  const changed = r.stdout.split('\n').map((l) => l.trim()).filter(Boolean)
+  const added = changed.filter((l) => l.endsWith('migration.sql'))
+  const schemaChanged = changed.length > added.length
+  if (added.length === 0) return { cls: MIGRATION_CLASS.NONE, added, destructive: [], schemaChanged }
   const destructive = []
   for (const file of added) {
     const show = await io.exec(`git -C ${repoDir} show ${targetSha}:${file}`)
@@ -123,7 +122,7 @@ export async function classifyMigrations(currentSha, targetSha, io, repoDir = '.
     }
     if (DESTRUCTIVE_SQL.some((re) => re.test(show.stdout))) destructive.push(file)
   }
-  return { cls: destructive.length > 0 ? MIGRATION_CLASS.DESTRUCTIVE : MIGRATION_CLASS.ADDITIVE, added, destructive }
+  return { cls: destructive.length > 0 ? MIGRATION_CLASS.DESTRUCTIVE : MIGRATION_CLASS.ADDITIVE, added, destructive, schemaChanged }
 }
 
 /**
@@ -142,12 +141,83 @@ export function planDeploy({ migrationCls, maintenanceRequested }) {
   return { migrationCls, needsWindow }
 }
 
+// 1,152 MiB rounds up the observed ~1.1 GiB production runtime tree. Treat a
+// larger current tree as the new baseline, never as free space to reclaim.
+// Budget two trees' worth for the candidate and install/build working files,
+// then 768 MiB for cold package downloads + temp and 1 GiB of host headroom.
+const MIN_RUNTIME_MIB = 1152
+const COLD_SCRATCH_MIB = 768
+const BUILD_RESERVE_MIB = 1024
+const RETAINED_RESERVE_MIB = 512
+const LEDGER_RESERVE_MIB = 128
+
+async function diskGate({ where, requiredMiB, stage }, io) {
+  const freeMiB = await io.diskFreeMb(where)
+  if (!Number.isSafeInteger(freeMiB) || freeMiB < 0) {
+    throw new DeployRefused('DISK_MEASURE_FAILED', `could not measure usable space on ${where}`)
+  }
+  if (freeMiB < requiredMiB) {
+    throw new DeployRefused('DISK_LOW', `${stage}: ${freeMiB} MiB free, need ${requiredMiB} MiB on ${where}`, {
+      stage, where, freeMiB, requiredMiB, missingMiB: requiredMiB - freeMiB,
+    })
+  }
+  return { where, freeMiB, requiredMiB }
+}
+
+async function inspectRetained(dir, sha, currentDir, sharedRoot, io) {
+  // An interrupted attempt or a manually copied release isn't a verified
+  // artifact. The original successful manifest stays unchanged on reuse.
+  try {
+    const manifest = await io.readJson(`${dir}/deploy-manifest.json`)
+    const buildId = (await io.readFile(`${dir}/.next/BUILD_ID`)).trim()
+    if (manifest.schema !== 1 || manifest.sha !== sha || !buildId ||
+        manifest.buildId !== buildId || manifest.acceptance?.ok !== true ||
+        !await io.exists(`${dir}/node_modules/next/dist/bin/next`) ||
+        !await io.sameFile(`${dir}/.env`, `${currentDir}/.env`) ||
+        await io.realpath(`${dir}/public/uploads`) !== await io.realpath(`${sharedRoot}/uploads`) ||
+        await io.realpath(`${dir}/private-uploads`) !== await io.realpath(`${sharedRoot}/private-uploads`)) {
+      throw new Error('retained artifacts or runtime configuration do not match')
+    }
+    return { buildId, migrationHead: manifest.migrationHeadAfter }
+  } catch {
+    throw new DeployRefused('RETAINED_NOT_VERIFIED', 'retained release must have a matching successful SHA/BUILD_ID manifest, runtime dependencies, current .env and shared media links; it was not modified')
+  }
+}
+
+async function spacePlan(opts, io, { currentDir, fullSha, retained }) {
+  let measuredRuntimeMiB = null
+  let runtimeMiB = 0
+  let archiveMiB = 0
+  if (!retained) {
+    try {
+      measuredRuntimeMiB = await io.releaseSizeMiB(currentDir)
+      archiveMiB = await io.archiveSizeMiB(opts.repoDir ?? '.', fullSha)
+    } catch {
+      throw new DeployRefused('DISK_MEASURE_FAILED', 'unable to size the current release or measure the target archive; no guessed budget was used')
+    }
+    if (![measuredRuntimeMiB, archiveMiB].every((v) => Number.isSafeInteger(v) && v > 0)) {
+      throw new DeployRefused('DISK_MEASURE_FAILED', 'invalid current-release or archive size; no guessed budget was used')
+    }
+    runtimeMiB = Math.max(measuredRuntimeMiB, MIN_RUNTIME_MIB)
+  }
+  const reserveMiB = retained ? RETAINED_RESERVE_MIB : BUILD_RESERVE_MIB
+  const scratchMiB = retained ? 0 : COLD_SCRATCH_MIB
+  const buildMiB = runtimeMiB * 2
+  const requiredMiB = archiveMiB + buildMiB + scratchMiB + reserveMiB
+  const releases = await diskGate({ where: opts.releasesRoot, requiredMiB, stage: retained ? 'retained switch' : 'new build' }, io)
+  const shared = await diskGate({ where: opts.sharedRoot, requiredMiB: LEDGER_RESERVE_MIB, stage: 'release ledger' }, io)
+  return { measuredRuntimeMiB, runtimeMiB, archiveMiB, buildMiB, scratchMiB, reserveMiB, releases, shared }
+}
+
 /**
  * Read-preflight: explicit SHA + CI gate + current production state.
  * Guaranteed side-effect free beyond read-only probes (git rev-parse, df,
  * readlink, read-only prisma migrate status on the CURRENT release).
  */
 export async function preflight(opts, io) {
+  if (opts.resume && opts.reuseBuilt) {
+    throw new DeployRefused('RELEASE_MODE_CONFLICT', 'resume and reuse-built are mutually exclusive')
+  }
   const repoDir = opts.repoDir ?? '.'
   const fullSha = await resolveSha(opts.sha, io, repoDir)
   const ci = await ciGate(fullSha, opts.requiredCheck, io)
@@ -157,20 +227,49 @@ export async function preflight(opts, io) {
   }
   const currentShort = currentDir.split('/').pop()
   const currentSha = await resolveSha(currentShort, io, repoDir)
+  const dir = `${opts.releasesRoot}/${fullSha.slice(0, 7)}`
+  if (currentSha === fullSha || currentDir === dir) {
+    throw new DeployRefused('ALREADY_RUNNING', 'target is already running or has the same release directory; refusing to replace it in place')
+  }
   const migrations = await classifyMigrations(currentSha, fullSha, io, repoDir)
   const plan = planDeploy({ migrationCls: migrations.cls, maintenanceRequested: opts.withMaintenance })
-  const disk = await io.diskFreeMb(opts.releasesRoot)
-  if (disk < (opts.minFreeMb ?? 8000)) {
-    throw new DeployRefused('DISK_LOW', `${disk}MB free below floor ${opts.minFreeMb ?? 8000}MB`, { disk })
+  if (opts.reuseBuilt && (migrations.cls !== MIGRATION_CLASS.NONE || migrations.schemaChanged)) {
+    throw new DeployRefused('RETAINED_SCHEMA_MISMATCH', 'retained switch requires identical schema, config and migration tree; it does not run database migrations')
   }
+  const journal = `${dir}/.deploy-state.json`
+  if (await io.exists(journal)) {
+    const state = await io.readJson(journal)
+    const last = state.phases?.at(-1)?.phase
+    if (!opts.resume || opts.reuseBuilt || !['staging', 'prepared', 'built'].includes(last) ||
+        await io.exists(`${dir}/deploy-manifest.json`)) {
+      throw new DeployRefused('DEPLOY_INTERRUPTED', `state journal exists at ${journal} — inspect it before continuing`, state)
+    }
+  } else if (!opts.reuseBuilt && await io.exists(dir)) {
+    throw new DeployRefused('RELEASE_ALREADY_EXISTS', 'target directory already exists; an approved retained switch may reuse it, but a build must not overwrite it')
+  }
+  const retained = opts.reuseBuilt ? await inspectRetained(dir, fullSha, currentDir, opts.sharedRoot, io) : null
   const pending = await io.pendingMigrations(currentDir)
+  if (pending !== 0) {
+    throw new DeployRefused('CURRENT_SCHEMA_UNVERIFIED', 'the current release could not verify its database migration state; check Prisma migrate status before retrying')
+  }
+  if (retained) {
+    const head = await io.migrationHead(opts.sharedRoot)
+    if (!head || retained.migrationHead !== head) {
+      throw new DeployRefused('RETAINED_SCHEMA_MISMATCH', 'retained release does not match the applied database migration head')
+    }
+  }
+  const space = await spacePlan(opts, io, { currentDir, fullSha, retained })
   return {
     sha: fullSha,
     ci,
+    dir,
+    mode: retained ? 'retained' : 'build',
+    retained,
     current: { dir: currentDir, sha: currentSha },
     migrations,
     plan,
-    diskFreeMb: disk,
+    space,
+    diskFreeMb: space.releases.freeMiB,
     pendingMigrationsOnCurrent: pending,
   }
 }
@@ -181,61 +280,100 @@ export async function preflight(opts, io) {
  * @param {object} opts see preflight + { keepReleases?: number, resume?: boolean }
  */
 export async function deploy(opts, io) {
-  const pre = await preflight(opts, io)
-  const short = pre.sha.slice(0, 7)
-  const dir = `${opts.releasesRoot}/${short}`
   const lockPath = `${opts.releasesRoot}/.deploy-lock`
-  const journal = `${dir}/.deploy-state.json`
-  await acquireLock(lockPath, io)
-  // Maintenance-window bookkeeping: a window that opens but never reaches
-  // the switch must be undone in the catch arm (restart the CURRENT release,
-  // clear the flag) — a stopped app must never be left behind. EXCEPTION:
-  // once a DESTRUCTIVE migration has been ATTEMPTED, the old version must
-  // never reopen writes against a possibly-incompatible database — the
-  // maintenance state stays and a human decides.
+  // Read-only admission first. Repeat while locked: another deploy may have
+  // changed the live SHA, target directory or free space in the meantime.
+  const admitted = await preflight(opts, io)
+  await acquireLock(lockPath, admitted.sha, io)
+  let pre
+  let journal
+  const flag = `${opts.sharedRoot}/maintenance.flag`
+  let ownsFlag = false
   let windowOpened = false
   let switched = false
+  let restoreAttempted = false
   let destructiveMigrationAttempted = false
-  try {
-    if (await io.exists(journal)) {
-      if (!opts.resume) {
-        throw new DeployRefused('DEPLOY_INTERRUPTED', `state journal exists at ${journal} — inspect it, then pass --resume to rerun clean`, await io.readJson(journal))
-      }
-      await io.rm(journal) // explicit --resume: rerun the whole pipeline clean
-    }
-
-    // 1) prepare the release directory (never mutates the online tree).
-    // A live release dir is more than the git tree: it carries .env (copied
-    // from the current release, never printed), the shared uploads symlinks
-    // and the PM2 log dir — exactly what the running releases have.
-    // git runs with -C so the deploy never depends on the shell's cwd.
-    await io.exec(`mkdir -p ${dir}`)
-    await io.exec(`git -C ${opts.repoDir ?? '.'} archive ${pre.sha} | tar -x -C ${dir}`)
-    const prep = await io.exec(
-      `cp -p ${pre.current.dir}/.env ${dir}/.env && ` +
-        `ln -sfn ${opts.sharedRoot}/uploads ${dir}/public/uploads && ` +
-        `ln -sfn ${opts.sharedRoot}/private-uploads ${dir}/private-uploads && ` +
-        `mkdir -p ${dir}/logs`,
-    )
-    if (prep.code !== 0) {
-      throw new DeployRefused('RELEASE_PREP_FAILED', 'could not stage runtime files (.env copy / shared uploads symlinks / logs dir) — online version untouched', prep.stderr)
-    }
-    await phase(journal, 'prepared', io)
-
-    // 2) install + build INSIDE the new directory
-    const build = await io.exec(`cd ${dir} && npm ci --no-audit --no-fund`, { timeoutMs: 600_000 })
-    if (build.code !== 0) throw new DeployRefused('BUILD_FAILED', 'npm ci failed in release dir (online version untouched)', build.stderr)
-    const gen = await io.exec(`cd ${dir} && npx prisma generate`, { timeoutMs: 120_000 })
-    if (gen.code !== 0) throw new DeployRefused('BUILD_FAILED', 'prisma generate failed (online version untouched)', gen.stderr)
-    const b = await io.exec(`cd ${dir} && npm run build`, { envFile: `${dir}/.env`, timeoutMs: 900_000 })
-    if (b.code !== 0) throw new DeployRefused('BUILD_FAILED', 'npm run build failed (online version untouched)', b.stderr)
+  const clearOwnedFlag = async () => {
+    if (!ownsFlag) return false
+    const result = await io.exec(`rm -f ${flag}`)
+    if (result.code !== 0) throw new Error('could not clear release-owned maintenance flag')
+    ownsFlag = false
+    return true
+  }
+  const restorePrevious = async () => {
+    restoreAttempted = true
+    const dir = pre.current.dir
     const buildId = (await io.readFile(`${dir}/.next/BUILD_ID`)).trim()
-    await phase(journal, 'built', io)
+    if (!buildId) throw new Error('previous release build marker is missing')
+    await io.restartApp(dir)
+    const recovery = await healthChecks(opts, io, dir, buildId)
+    if (!recovery.ok) {
+      throw new Error(`previous release checks failed: ${recovery.results.filter((r) => !r.ok).map((r) => r.probe).join(', ')}`)
+    }
+    // Reopen writes only after the old release is verifiably back.
+    return clearOwnedFlag()
+  }
+  try {
+    pre = await preflight(opts, io)
+    const { dir, retained, space } = pre
+    const short = pre.sha.slice(0, 7)
+    journal = `${dir}/.deploy-state.json`
+    let buildId = retained?.buildId
+    if (!retained) {
+      if (await io.exists(journal)) {
+        // preflight validated explicit resume and ruled out manual-triage state.
+        // Never count on workspace removal when measuring the budget.
+        await io.rm(dir)
+      }
+      const mk = await io.exec(`mkdir -p ${dir}`)
+      if (mk.code !== 0) throw new DeployRefused('RELEASE_PREP_FAILED', 'could not create candidate directory', mk.stderr)
+      await phase(journal, 'staging', io)
+      const archive = await io.exec(`set -o pipefail; git -C ${opts.repoDir ?? '.'} archive ${pre.sha} | tar -x -C ${dir}`)
+      if (archive.code !== 0) throw new DeployRefused('RELEASE_PREP_FAILED', 'could not extract the exact candidate SHA', archive.stderr)
+      const prep = await io.exec(
+        `cp -p ${pre.current.dir}/.env ${dir}/.env && ` +
+          `ln -sfn ${opts.sharedRoot}/uploads ${dir}/public/uploads && ` +
+          `ln -sfn ${opts.sharedRoot}/private-uploads ${dir}/private-uploads && ` +
+          `mkdir -p ${dir}/logs`,
+      )
+      if (prep.code !== 0) {
+        throw new DeployRefused('RELEASE_PREP_FAILED', 'could not stage runtime files (.env copy / shared uploads symlinks / logs dir) — online version untouched', prep.stderr)
+      }
+      await phase(journal, 'prepared', io)
+      const scratch = `${dir}/.release-build`
+      const env = `TMPDIR=${scratch}/tmp npm_config_cache=${scratch}/npm XDG_CACHE_HOME=${scratch}/xdg`
+      try {
+        const work = await io.exec(`mkdir -p ${scratch}/tmp ${scratch}/npm`)
+        if (work.code !== 0) throw new DeployRefused('BUILD_FAILED', 'could not create build scratch on the release filesystem', work.stderr)
+        await diskGate({ where: dir, requiredMiB: space.buildMiB + space.scratchMiB + space.reserveMiB, stage: 'before npm ci' }, io)
+        const build = await io.exec(`cd ${dir} && ${env} npm ci --no-audit --no-fund`, { timeoutMs: 600_000 })
+        if (build.code !== 0) throw new DeployRefused('BUILD_FAILED', 'npm ci failed in release dir (online version untouched)', build.stderr)
+        await diskGate({ where: dir, requiredMiB: space.runtimeMiB + space.reserveMiB, stage: 'before Prisma generation and Next build' }, io)
+        const gen = await io.exec(`cd ${dir} && ${env} npx prisma generate`, { timeoutMs: 120_000 })
+        if (gen.code !== 0) throw new DeployRefused('BUILD_FAILED', 'prisma generate failed (online version untouched)', gen.stderr)
+        const b = await io.exec(`cd ${dir} && ${env} npm run build`, { envFile: `${dir}/.env`, timeoutMs: 900_000 })
+        if (b.code !== 0) throw new DeployRefused('BUILD_FAILED', 'npm run build failed (online version untouched)', b.stderr)
+        buildId = (await io.readFile(`${dir}/.next/BUILD_ID`)).trim()
+        if (!buildId) throw new DeployRefused('BUILD_FAILED', 'candidate BUILD_ID is empty')
+        await phase(journal, 'built', io)
+      } finally {
+        await io.rm(scratch)
+      }
+    }
+    await diskGate({ where: dir, requiredMiB: space.reserveMiB, stage: 'before switch or migration' }, io)
+    await diskGate({ where: opts.sharedRoot, requiredMiB: LEDGER_RESERVE_MIB, stage: 'before writing the release ledger' }, io)
 
     // 3) migration phase — class decides ceremony
     const migrationHeadBefore = await io.migrationHead(opts.sharedRoot)
+    if (retained && migrationHeadBefore !== retained.migrationHead) {
+      throw new DeployRefused('RETAINED_SCHEMA_MISMATCH', 'database migration head changed before the retained switch')
+    }
     if (pre.plan.needsWindow) {
-      await io.exec(`touch ${opts.sharedRoot}/maintenance.flag`)
+      if (!await io.exists(flag)) {
+        const result = await io.exec(`touch ${flag}`)
+        if (result.code !== 0) throw new DeployRefused('MAINTENANCE_FLAG_FAILED', 'could not establish the release maintenance window', result.stderr)
+        ownsFlag = true
+      }
       // the flag is UP from here on: if anything below fails (even pm2 stop
       // itself), the catch arm must clear it and bring the current app back
       windowOpened = true
@@ -266,7 +404,9 @@ export async function deploy(opts, io) {
       sha: pre.sha,
       shortSha: short,
       buildId,
-      builtAt: new Date(io.now()).toISOString(),
+      mode: pre.mode,
+      recordedAt: new Date(io.now()).toISOString(),
+      ...(retained ? {} : { builtAt: new Date(io.now()).toISOString() }),
       migrationHeadBefore,
       migrationHeadAfter,
       migrationClass: pre.migrations.cls,
@@ -276,7 +416,7 @@ export async function deploy(opts, io) {
       acceptance: null, // filled after health checks
     }
     try {
-      await io.writeJson(`${dir}/deploy-manifest.json`, manifest)
+      if (!retained) await io.writeJson(`${dir}/deploy-manifest.json`, manifest)
       await io.appendJsonl(`${opts.sharedRoot}/deploy-manifests.jsonl`, manifest)
     } catch (err) {
       throw new DeployRefused('MANIFEST_WRITE_FAILED', 'could not persist deploy manifest — aborting BEFORE switch', String(err))
@@ -284,17 +424,19 @@ export async function deploy(opts, io) {
     await phase(journal, 'manifested', io)
 
     // 5) switch = PM2 re-register on the new release dir. Production has NO
-    // symlink: /var/www/cas.cool is the git checkout (nginx serves /uploads/
-    // from it directly) and the app's identity IS its PM2 cwd. Re-registering
+    // symlink that selects the live app: PM2 cwd identifies it. Re-registering
     // the app against the new release dir is the existing switch mechanism.
     // pm2 delete runs before pm2 start: if start fails, the app slot is
     // EMPTY — bring the CURRENT release back up before refusing.
     try {
       await io.restartApp(dir)
     } catch (switchErr) {
+      if (destructiveMigrationAttempted) {
+        throw new DeployRefused('SWITCH_FAILED_NO_ROLLBACK', 'could not start the new app after a destructive migration; the old app will not be restarted', String(switchErr))
+      }
       const switchRecovery = { previousRestarted: false }
       try {
-        await io.restartApp(pre.current.dir)
+        await restorePrevious()
         switchRecovery.previousRestarted = true
       } catch (e) {
         switchRecovery.restartError = String(e)
@@ -302,40 +444,58 @@ export async function deploy(opts, io) {
       throw new DeployRefused(
         'SWITCH_FAILED',
         switchRecovery.previousRestarted
-          ? 'pm2 re-register of the new release failed — the PREVIOUS release was brought back up; no switch happened'
-          : 'pm2 re-register of the new release failed AND the previous release could not be restored — APP IS DOWN, manual intervention required',
+          ? 'pm2 re-register of the new release failed — the PREVIOUS release was brought back up; the previous release passed origin checks'
+          : 'pm2 re-register of the new release failed AND the previous release could not be verified — manual intervention required',
         { switchError: String(switchErr), recovery: switchRecovery },
       )
     }
     switched = true
-    await phase(journal, 'switched', io)
-
-    // 6) health checks and the rollback decision (BUILD_ID probes THIS
-    // release dir — the app was just re-registered onto it)
-    const acceptance = await healthChecks(opts, io, dir)
-    manifest.acceptance = acceptance
-    await io.writeJson(`${dir}/deploy-manifest.json`, manifest)
-    if (!acceptance.ok) {
-      if (pre.migrations.cls === MIGRATION_CLASS.DESTRUCTIVE) {
-        await phase(journal, 'needs-manual', io)
+    // Disk can still disappear during cutover. A failure to record/verify
+    // the newly started app is a switch failure, not a successful deployment.
+    let acceptance
+    const persistAcceptance = async () => {
+      if (retained) await io.appendJsonl(`${opts.sharedRoot}/deploy-manifests.jsonl`, manifest)
+      else await io.writeJson(`${dir}/deploy-manifest.json`, manifest)
+    }
+    try {
+      await phase(journal, 'switched', io)
+      acceptance = await healthChecks(opts, io, dir, buildId)
+      manifest.acceptance = acceptance
+      if (!acceptance.ok) throw new Error('origin health checks failed')
+      await persistAcceptance()
+      await phase(journal, 'verified', io)
+    } catch (err) {
+      if (destructiveMigrationAttempted) {
+        if (acceptance && !retained) await persistAcceptance().catch(() => {})
+        await phase(journal, 'needs-manual', io).catch(() => {})
         throw new DeployRefused(
-          'HEALTH_FAILED_NO_ROLLBACK',
-          'health checks failed after a DESTRUCTIVE migration — code rollback would desync schema; new version stays up for manual triage and the maintenance flag is deliberately left UP',
-          acceptance,
+          acceptance?.ok === false ? 'HEALTH_FAILED_NO_ROLLBACK' : 'ACCEPTANCE_FAILED_NO_ROLLBACK',
+          'could not verify the new app after a destructive migration; maintenance stays up for manual triage',
+          { acceptance, error: String(err) },
         )
       }
-      await io.restartApp(pre.current.dir)
-      await io.exec(`rm -f ${opts.sharedRoot}/maintenance.flag`)
-      await phase(journal, 'rolled-back', io)
-      await io.rm(journal)
-      throw new DeployRefused('HEALTH_FAILED_ROLLED_BACK', 'health checks failed — app re-registered on the previous release (no DB rollback attempted)', acceptance)
+      try {
+        await restorePrevious()
+      } catch (recoveryErr) {
+        await phase(journal, 'needs-manual', io).catch(() => {})
+        throw new DeployRefused('SWITCH_RECOVERY_FAILED', 'verification failed and the previous release could not be confirmed restarted — inspect the service and maintenance state', {
+          error: String(err), recoveryError: String(recoveryErr),
+        })
+      }
+      // Free-space errors must not prevent recovering the prior app.
+      if (acceptance?.ok === false) await persistAcceptance().catch(() => {})
+      await io.rm(journal).catch(() => {})
+      throw new DeployRefused(
+        acceptance?.ok === false ? 'HEALTH_FAILED_ROLLED_BACK' : 'ACCEPTANCE_FAILED_ROLLED_BACK',
+        'verification failed — previous release verified healthy at the origin (no DB rollback attempted)',
+        { acceptance, error: String(err) },
+      )
     }
-    await phase(journal, 'verified', io)
 
     // 7) retention — always keep the live dir plus keepReleases-1 predecessors,
     //    then conclude: clear the maintenance flag, journal and lock
-    await retention(opts, pre, io)
-    await io.exec(`rm -f ${opts.sharedRoot}/maintenance.flag`)
+    if (!retained) await retention(opts, pre, io)
+    await clearOwnedFlag()
     await io.rm(journal)
     await io.rm(lockPath)
     return { ok: true, manifest, preflight: pre }
@@ -353,17 +513,13 @@ export async function deploy(opts, io) {
       }
       throw err
     }
-    if (windowOpened && !switched) {
+    if (windowOpened && !switched && !restoreAttempted) {
       // ANY failure between flag+stop and the switch (DeployRefused or a raw
       // io error like a broken baseline query) must undo the half-open
       // window: writes back on, current app back up.
       const recovery = { flagCleared: false, appRestarted: false }
       try {
-        await io.exec(`rm -f ${opts.sharedRoot}/maintenance.flag`)
-        recovery.flagCleared = true
-      } catch { /* flag left in place; outcome reported below */ }
-      try {
-        await io.restartApp(pre.current.dir)
+        recovery.flagCleared = await restorePrevious()
         recovery.appRestarted = true
       } catch (e) {
         recovery.restartError = String(e)
@@ -379,7 +535,7 @@ export async function deploy(opts, io) {
   }
 }
 
-async function healthChecks(opts, io, dir) {
+async function healthChecks(opts, io, dir, buildId) {
   const results = []
   // pm2 start returns long before next.js boots: HTTP probes must retry
   // within a bounded readiness window, or every healthy deploy would be
@@ -398,8 +554,8 @@ async function healthChecks(opts, io, dir) {
     { name: 'api', kind: 'GET', url: `${opts.origin}/api/posts?take=1`, retry: true },
     { name: 'mcp-initialize', kind: 'MCP', url: `${opts.origin}/mcp`, retry: true },
     { name: 'db', kind: 'DB', url: 'SELECT 1' },
-    { name: 'build-marker', kind: 'BUILD_ID', url: dir },
-  ]
+    { name: 'runtime-identity', kind: 'RUNNING_BUILD', url: dir, buildId },
+  ].map((probe) => ({ ...probe, expectedDir: dir }))
   for (const probe of probes) {
     try {
       const ok = probe.retry ? await probeWithRetry(probe) : await io.healthProbe(probe)
@@ -434,20 +590,22 @@ async function retention(opts, pre, io) {
   return { kept: [...keepSet], removed: doomed }
 }
 
-async function acquireLock(lockPath, io) {
-  if (await io.exists(lockPath)) {
-    let lock = null
-    try {
-      lock = await io.readJson(lockPath)
-    } catch {
-      lock = null // unreadable/corrupt lock file — treat as stale, reclaim
+async function acquireLock(lockPath, sha, io) {
+  try {
+    // One atomic filesystem claim. A different process could be between
+    // creating the lock and writing its metadata: never reclaim it on sight.
+    await io.writeExclusive(lockPath, { pid: io.selfPid(), sha, ts: io.now() })
+  } catch (err) {
+    if (err?.code !== 'EEXIST') {
+      throw new DeployRefused('DEPLOY_LOCK_ERROR', 'cannot record exclusive deploy ownership; inspect the lock and disk before retrying', String(err))
     }
-    if (lock && io.pidAlive(lock.pid)) {
-      throw new DeployRefused('DEPLOY_LOCKED', `another deploy (pid ${lock.pid}, sha ${String(lock.sha).slice(0, 8)}) is running`, lock)
-    }
-    await io.rm(lockPath) // stale lock — reclaim
+    const lock = await io.readJson(lockPath).catch(() => null)
+    throw new DeployRefused(
+      'DEPLOY_LOCKED',
+      'another release may own the deployment lock; do not reclaim it until the process, journal and live version have been verified',
+      lock && typeof lock === 'object' ? { pid: lock.pid, sha: lock.sha, ts: lock.ts } : undefined,
+    )
   }
-  await io.writeJson(lockPath, { pid: io.selfPid(), sha: 'pending', ts: io.now() })
 }
 
 async function phase(journal, name, io) {

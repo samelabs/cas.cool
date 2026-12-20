@@ -7,7 +7,8 @@
  * Usage:
  *   node scripts/release/cli.mjs preflight --sha <sha> [--json]
  *   node scripts/release/cli.mjs deploy   --sha <sha> [--with-maintenance]
- *                                          [--keep N] [--resume]
+ *                                          [--keep N] [--resume | --reuse-built]
+ * See deploy/SPACE-AND-RETAINED.md for the disk budget and retained-build gate.
  *
  * preflight is strictly read-only (git rev-parse / df / pm2 jlist /
  * prisma migrate status against the CURRENT release). It never installs,
@@ -62,6 +63,8 @@ const CONF = {
 // deploy. Default = the app port itself; RELEASE_ORIGIN still overrides.
 CONF.origin = process.env.RELEASE_ORIGIN ?? `http://${CONF.appHost}:${CONF.appPort}`
 
+const shellArg = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
+
 const PM2_ENV = `env -i HOME=${process.env.HOME} PATH=/usr/local/bin:/usr/bin:/bin`
 
 function sh(cmd, { envFile, timeoutMs = 120_000 } = {}) {
@@ -92,21 +95,17 @@ async function fetchCheckRuns(sha) {
   return data.check_runs ?? []
 }
 
-let cachedCurrentDir = null
-
-async function currentReleaseDir() {
-  if (cachedCurrentDir) return cachedCurrentDir
-  if (CONF.currentDirEnv) {
-    cachedCurrentDir = CONF.currentDirEnv
-    return cachedCurrentDir
-  }
-  // The running release IS the app's PM2 cwd — production has no symlink.
+async function livePm2App() {
+  // Always re-read after claiming the release lock. A different release
+  // may have completed between the initial preflight and the lock claim.
   const r = await sh(`${PM2_ENV} pm2 jlist`)
   if (r.code !== 0) throw new Error('pm2 jlist failed — cannot resolve current release dir')
   const apps = JSON.parse(r.stdout || '[]')
-  const app = apps.find((a) => a.name === CONF.pm2App)
-  cachedCurrentDir = app?.pm2_env?.pm_cwd ?? ''
-  return cachedCurrentDir
+  return apps.find((a) => a.name === CONF.pm2App && a.pm2_env?.status === 'online' && a.pid > 0)
+}
+
+async function currentReleaseDir() {
+  return CONF.currentDirEnv || (await livePm2App())?.pm2_env?.pm_cwd || ''
 }
 
 const io = {
@@ -115,14 +114,7 @@ const io = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   selfPid: () => process.pid,
-  pidAlive: (pid) => {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch {
-      return false
-    }
-  },
+  writeExclusive: (p, v) => fsp.writeFile(p, JSON.stringify(v) + '\n', { flag: 'wx', mode: 0o600 }),
   exists: (p) => fsp.access(p).then(() => true, () => false),
   readFile: (p) => fsp.readFile(p, 'utf8'),
   readJson: async (p) => JSON.parse(await fsp.readFile(p, 'utf8')),
@@ -133,20 +125,39 @@ const io = {
   readdir: (p) => fsp.readdir(p),
   currentReleaseDir,
   diskFreeMb: async (p) => {
-    const r = await sh(`df -Pm ${p} | tail -1 | awk '{print $4}'`)
-    const free = Number(r.stdout.trim())
-    if (r.code !== 0 || !Number.isFinite(free) || free < 0) {
-      throw new Error(`df failed for ${p} (rc=${r.code}) — refusing to guess free space`)
-    }
-    return free
+    // bavail excludes filesystem blocks reserved from ordinary release users.
+    const stat = await fsp.statfs(p, { bigint: true })
+    return Number(stat.bavail * stat.bsize / (1024n ** 2n))
   },
+  releaseSizeMiB: async (p) => {
+    // Physical KiB; do not follow shared upload symlinks or cross filesystems.
+    const r = await sh(`du -skx ${shellArg(p)}`)
+    const kib = /^(\d+)\s/.exec(r.stdout)?.[1]
+    if (r.code !== 0 || !kib) throw new Error('could not measure release tree')
+    return Math.ceil(Number(kib) / 1024)
+  },
+  archiveSizeMiB: async (repo, sha) => {
+    // Stream only: preflight must not create an archive or a workspace.
+    const r = await sh(`set -o pipefail; git -C ${shellArg(repo)} archive ${sha} | wc -c`, { timeoutMs: 120_000 })
+    if (r.code !== 0 || !/^\d+$/.test(r.stdout.trim())) throw new Error('could not measure git archive')
+    return Math.ceil(Number(r.stdout.trim()) / 1024 ** 2)
+  },
+  sameFile: async (a, b) => {
+    const result = await sh(`cmp -s ${shellArg(a)} ${shellArg(b)}`)
+    return result.code === 0 // never read environment values into stdout
+  },
+  realpath: (p) => fsp.realpath(p),
   pendingMigrations: async (currentDir) => {
-    const r = await sh(`cd ${currentDir} && set -a && . ./.env && set +a && npx prisma migrate status 2>&1 | grep -c 'have not yet been applied' || true`)
-    return Number(r.stdout.trim() || 0)
+    // Use the installed CLI. A failed status (including a connection error
+    // or diverged migration history) must never read as zero pending.
+    const r = await sh(`cd ${shellArg(currentDir)} && ./node_modules/.bin/prisma migrate status`, {
+      envFile: shellArg(`${currentDir}/.env`),
+    })
+    return r.code === 0 ? 0 : null
   },
   migrationHead: async () => {
-    // Read-only: latest applied migration name.
-    const r = await sh(`${CONF.psqlCmd} -c 'SELECT migration_name FROM "_prisma_migrations" ORDER BY finished_at DESC LIMIT 1'`)
+    const r = await sh(`${CONF.psqlCmd} -c 'SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY finished_at DESC, migration_name DESC LIMIT 1'`)
+    if (r.code !== 0) throw new Error('could not read the last applied database migration')
     return r.stdout.trim()
   },
   stopApp: async () => {
@@ -206,9 +217,14 @@ const io = {
       const r = await sh(`${CONF.psqlCmd} -c '${probe.url}'`)
       return r.code === 0 && r.stdout.trim() === '1'
     }
-    if (probe.kind === 'BUILD_ID') {
-      const r = await sh(`test -s ${probe.url}/.next/BUILD_ID`)
-      return r.code === 0
+    if (probe.kind === 'RUNNING_BUILD') {
+      const app = await livePm2App()
+      if (!app?.pm2_env?.pm_cwd || !probe.buildId) return false
+      const expected = await fsp.realpath(probe.expectedDir)
+      if (await fsp.realpath(app.pm2_env.pm_cwd) !== expected) return false
+      if (process.platform === 'linux' && await fsp.realpath(`/proc/${app.pid}/cwd`) !== expected) return false
+      const actual = await fsp.readFile(path.join(expected, '.next', 'BUILD_ID'), 'utf8')
+      return actual.trim() === probe.buildId
     }
     throw new Error(`unknown probe kind ${probe.kind}`)
   },
@@ -229,6 +245,11 @@ async function main() {
     withMaintenance: flag('with-maintenance'),
     keepReleases: Number(arg('keep', '2')),
     resume: flag('resume'),
+    reuseBuilt: flag('reuse-built'),
+  }
+  if (opts.resume && opts.reuseBuilt) {
+    console.error('refusing: --resume and --reuse-built are mutually exclusive')
+    process.exit(2)
   }
   if (!opts.sha) {
     console.error('refusing: --sha is mandatory (explicit commit, never "latest main")')

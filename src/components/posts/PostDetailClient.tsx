@@ -1,7 +1,7 @@
 'use client'
 
 import { getScrollY, getScrollHeight, scrollToY } from '@/lib/scroll-context'
-import { useRef, useCallback, useState, useEffect } from 'react'
+import { useRef, useCallback, useState, useEffect, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { PostCard, ImagesGrid, renderContent } from '@/components/posts/PostCard'
@@ -10,6 +10,7 @@ import { PostActions } from '@/components/posts/PostActions'
 import { ImageModal } from '@/components/posts/ImageModal'
 import ReplyBox from '@/components/posts/ReplyBox'
 import MobileReplyBar from '@/components/posts/MobileReplyBar'
+import { useReplyComposer } from '@/components/posts/useReplyComposer'
 import { InfinitePostList, type InfinitePostListHandle } from '@/components/posts/InfinitePostList'
 import { Avatar } from '@/components/ui/Avatar'
 import FollowButton from '@/components/profile/FollowButton'
@@ -20,21 +21,25 @@ import { cn } from '@/lib/cn'
 import type { SafePost, SafeUser } from '@/lib/types'
 import { t } from '@/lib/i18n'
 
-/** Format full timestamp: "3:45:30 PM · Jun 22, 2026" */
-function fullTimestamp(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  const time = d.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
+const subscribeToHydration = () => () => {}
+const clientSnapshot = () => true
+const serverSnapshot = () => false
+
+function DetailTimestamp({ createdAt, editedAt }: Pick<SafePost, 'createdAt' | 'editedAt'>) {
+  const local = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot)
+  const date = new Date(editedAt ?? createdAt)
+  // SSR and the first browser render use the same time zone. Only after
+  // hydration do we format the full timestamp for the reader's locale zone.
+  const timeZone = local ? undefined : 'UTC'
+  const time = date.toLocaleTimeString('en-US', {
+    hour: 'numeric', minute: '2-digit', hour12: true, timeZone,
+    timeZoneName: local ? undefined : 'short',
   })
-  const dateStr = d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
+  const day = date.toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone,
   })
-  return `${time} · ${dateStr}`
+  const label = `${time} · ${day}`
+  return <time dateTime={date.toISOString()}>{editedAt ? t.common.editedAt(label) : label}</time>
 }
 
 /** Main post — full-width detail layout (not a card).
@@ -181,9 +186,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
 
       {/* Timestamp — no border separator. When edited, show only the edit time. */}
       <div className="mt-3 text-sm text-ink-faint">
-        {post.editedAt
-          ? t.common.editedAt(fullTimestamp(post.editedAt))
-          : fullTimestamp(post.createdAt)}
+        <DetailTimestamp createdAt={post.createdAt} editedAt={post.editedAt} />
       </div>
 
       {/* Actions bar */}
@@ -292,6 +295,7 @@ export function PostDetailClient({
     hasRepliesRef.current = true
     listRef.current?.inject(newReply)
   }, [])
+  const replyComposer = useReplyComposer(postId, currentUser, handleReply)
 
   // When the main post is deleted:
   //  - If it has replies → router.refresh() to re-render as a tombstone
@@ -448,7 +452,7 @@ export function PostDetailClient({
 
         {mainPost.deletedAt ? null : currentUser ? (
           <div className="hidden md:block">
-            <ReplyBox parentId={postId} onReply={handleReply} />
+            <ReplyBox target={mainPost.author.username} author={currentUser} composer={replyComposer} />
           </div>
         ) : (
           <div className="border-b border-line bg-brand-tint/40 px-4 py-3 text-center text-sm text-ink-muted">
@@ -469,7 +473,9 @@ export function PostDetailClient({
         <div className="h-20 md:hidden" />
       </div>
 
-      {currentUser && !mainPost.deletedAt && <MobileReplyBar postId={postId} onReply={handleReply} />}
+      {currentUser && !mainPost.deletedAt && (
+        <MobileReplyBar target={mainPost.author.username} author={currentUser} composer={replyComposer} />
+      )}
     </div>
   )
 }
