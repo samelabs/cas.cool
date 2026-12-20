@@ -228,31 +228,27 @@ cas.cool 设计目标是在单台低成本服务器上流畅运行：
 ```bash
 git clone https://github.com/samelabs/cas.cool.git
 cd cas.cool
-npm install
-npx prisma generate
-npx prisma migrate deploy
+npm ci
 ```
 
 #### 配置
 
 ```bash
 cp .env.example .env
-# 设置 DATABASE_URL（PostgreSQL 连接串）和 JWT_SECRET（随机字符串）
+# 先设置本地 DATABASE_URL、JWT_SECRET 及开发环境所需变量，再运行：
+npm run db:generate
+npm run db:deploy
 ```
 
 完整标准流程（环境变量、安装、迁移、检查）见 [`DEVELOPMENT.md`](DEVELOPMENT.md)。
 
-#### 构建与运行
+#### 本地运行
 
 ```bash
-npm run build
-
-# 使用 PM2 或其他进程管理器启动
-pm2 startOrReload ecosystem.config.cjs
+npm run dev
 ```
 
-前端监听 `127.0.0.1:3000`。
-Nginx 配置参考 [`deploy/nginx.conf.template`](deploy/nginx.conf.template) 与 [`deploy/README.md`](deploy/README.md)。
+浏览器打开 `http://localhost:3000`。维护线上站点时，按[发版手册](deploy/RELEASE.md)操作；反向代理配置见[部署配置说明](deploy/README.md)。
 
 <details>
 <summary><b>📁 项目结构</b></summary>
@@ -560,32 +556,30 @@ database + search + session storage all by itself.
 ```bash
 git clone https://github.com/samelabs/cas.cool.git
 cd cas.cool
-npm install
-npx prisma generate
-npx prisma migrate deploy
+npm ci
 ```
 
 #### Configure
 
 ```bash
 cp .env.example .env
-# Set DATABASE_URL (PostgreSQL connection string) and JWT_SECRET (random string)
+# Set the local DATABASE_URL, JWT_SECRET and required development settings, then:
+npm run db:generate
+npm run db:deploy
 ```
 
 The full standard flow (environment, install, migrations, checks) lives in
 [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
-#### Build & Run
+#### Run locally
 
 ```bash
-npm run build
-
-# Start via PM2 or systemd
-pm2 startOrReload ecosystem.config.cjs
+npm run dev
 ```
 
-Frontend listens on `127.0.0.1:3000`.
-Nginx config reference: [`deploy/nginx.conf.template`](deploy/nginx.conf.template) and [`deploy/README.md`](deploy/README.md).
+Open `http://localhost:3000`. For the live site, follow the
+[release runbook](deploy/RELEASE.md). For Nginx setup, see the
+[reverse proxy guide](deploy/README.md).
 
 <details>
 <summary><b>📁 Project Structure</b></summary>
