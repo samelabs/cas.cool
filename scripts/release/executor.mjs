@@ -291,6 +291,7 @@ export async function deploy(opts, io) {
   let ownsFlag = false
   let windowOpened = false
   let switched = false
+  let restoreAttempted = false
   let destructiveMigrationAttempted = false
   const clearOwnedFlag = async () => {
     if (!ownsFlag) return false
@@ -298,6 +299,19 @@ export async function deploy(opts, io) {
     if (result.code !== 0) throw new Error('could not clear release-owned maintenance flag')
     ownsFlag = false
     return true
+  }
+  const restorePrevious = async () => {
+    restoreAttempted = true
+    const dir = pre.current.dir
+    const buildId = (await io.readFile(`${dir}/.next/BUILD_ID`)).trim()
+    if (!buildId) throw new Error('previous release build marker is missing')
+    await io.restartApp(dir)
+    const recovery = await healthChecks(opts, io, dir, buildId)
+    if (!recovery.ok) {
+      throw new Error(`previous release checks failed: ${recovery.results.filter((r) => !r.ok).map((r) => r.probe).join(', ')}`)
+    }
+    // Reopen writes only after the old release is verifiably back.
+    return clearOwnedFlag()
   }
   try {
     pre = await preflight(opts, io)
@@ -410,8 +424,7 @@ export async function deploy(opts, io) {
     await phase(journal, 'manifested', io)
 
     // 5) switch = PM2 re-register on the new release dir. Production has NO
-    // symlink: /var/www/cas.cool is the git checkout (nginx serves /uploads/
-    // from it directly) and the app's identity IS its PM2 cwd. Re-registering
+    // symlink that selects the live app: PM2 cwd identifies it. Re-registering
     // the app against the new release dir is the existing switch mechanism.
     // pm2 delete runs before pm2 start: if start fails, the app slot is
     // EMPTY — bring the CURRENT release back up before refusing.
@@ -423,7 +436,7 @@ export async function deploy(opts, io) {
       }
       const switchRecovery = { previousRestarted: false }
       try {
-        await io.restartApp(pre.current.dir)
+        await restorePrevious()
         switchRecovery.previousRestarted = true
       } catch (e) {
         switchRecovery.restartError = String(e)
@@ -431,8 +444,8 @@ export async function deploy(opts, io) {
       throw new DeployRefused(
         'SWITCH_FAILED',
         switchRecovery.previousRestarted
-          ? 'pm2 re-register of the new release failed — the PREVIOUS release was brought back up; no switch happened'
-          : 'pm2 re-register of the new release failed AND the previous release could not be restored — APP IS DOWN, manual intervention required',
+          ? 'pm2 re-register of the new release failed — the PREVIOUS release was brought back up; the previous release passed origin checks'
+          : 'pm2 re-register of the new release failed AND the previous release could not be verified — manual intervention required',
         { switchError: String(switchErr), recovery: switchRecovery },
       )
     }
@@ -446,7 +459,7 @@ export async function deploy(opts, io) {
     }
     try {
       await phase(journal, 'switched', io)
-      acceptance = await healthChecks(opts, io, dir)
+      acceptance = await healthChecks(opts, io, dir, buildId)
       manifest.acceptance = acceptance
       if (!acceptance.ok) throw new Error('origin health checks failed')
       await persistAcceptance()
@@ -462,9 +475,9 @@ export async function deploy(opts, io) {
         )
       }
       try {
-        await io.restartApp(pre.current.dir)
-        await clearOwnedFlag()
+        await restorePrevious()
       } catch (recoveryErr) {
+        await phase(journal, 'needs-manual', io).catch(() => {})
         throw new DeployRefused('SWITCH_RECOVERY_FAILED', 'verification failed and the previous release could not be confirmed restarted — inspect the service and maintenance state', {
           error: String(err), recoveryError: String(recoveryErr),
         })
@@ -474,7 +487,7 @@ export async function deploy(opts, io) {
       await io.rm(journal).catch(() => {})
       throw new DeployRefused(
         acceptance?.ok === false ? 'HEALTH_FAILED_ROLLED_BACK' : 'ACCEPTANCE_FAILED_ROLLED_BACK',
-        'verification failed — previous release re-registered (no DB rollback attempted)',
+        'verification failed — previous release verified healthy at the origin (no DB rollback attempted)',
         { acceptance, error: String(err) },
       )
     }
@@ -500,15 +513,14 @@ export async function deploy(opts, io) {
       }
       throw err
     }
-    if (windowOpened && !switched) {
+    if (windowOpened && !switched && !restoreAttempted) {
       // ANY failure between flag+stop and the switch (DeployRefused or a raw
       // io error like a broken baseline query) must undo the half-open
       // window: writes back on, current app back up.
       const recovery = { flagCleared: false, appRestarted: false }
       try {
-        await io.restartApp(pre.current.dir)
+        recovery.flagCleared = await restorePrevious()
         recovery.appRestarted = true
-        recovery.flagCleared = await clearOwnedFlag()
       } catch (e) {
         recovery.restartError = String(e)
       }
@@ -523,7 +535,7 @@ export async function deploy(opts, io) {
   }
 }
 
-async function healthChecks(opts, io, dir) {
+async function healthChecks(opts, io, dir, buildId) {
   const results = []
   // pm2 start returns long before next.js boots: HTTP probes must retry
   // within a bounded readiness window, or every healthy deploy would be
@@ -542,8 +554,8 @@ async function healthChecks(opts, io, dir) {
     { name: 'api', kind: 'GET', url: `${opts.origin}/api/posts?take=1`, retry: true },
     { name: 'mcp-initialize', kind: 'MCP', url: `${opts.origin}/mcp`, retry: true },
     { name: 'db', kind: 'DB', url: 'SELECT 1' },
-    { name: 'build-marker', kind: 'BUILD_ID', url: dir },
-  ]
+    { name: 'runtime-identity', kind: 'RUNNING_BUILD', url: dir, buildId },
+  ].map((probe) => ({ ...probe, expectedDir: dir }))
   for (const probe of probes) {
     try {
       const ok = probe.retry ? await probeWithRetry(probe) : await io.healthProbe(probe)

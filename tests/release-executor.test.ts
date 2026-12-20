@@ -35,6 +35,7 @@ interface ScriptedIo {
     migrateFails: boolean
     manifestWriteFails: boolean
     healthOk: boolean
+    previousHealthOk: boolean
     migrationDiff: string[]
     destructiveSql: boolean
   }
@@ -48,6 +49,7 @@ function makeIo(): ScriptedIo {
     migrateFails: false,
     manifestWriteFails: false,
     healthOk: true,
+    previousHealthOk: true,
     migrationDiff: [],
     destructiveSql: false,
   }
@@ -140,9 +142,9 @@ function makeIo(): ScriptedIo {
     restartApp: async (dir: string) => calls.push(`RESTART-APP ${dir}`),
     appDbConnections: async () => 0,
     recordBaseline: async () => calls.push('RECORD-BASELINE'),
-    healthProbe: async (probe: { name: string }) => {
+    healthProbe: async (probe: { name: string; expectedDir?: string }) => {
       calls.push(`PROBE ${probe.name}`)
-      return controls.healthOk
+      return probe.expectedDir?.endsWith('/aaaaaaa') ? controls.previousHealthOk : controls.healthOk
     },
   }
   return { io, calls, controls }
@@ -423,6 +425,35 @@ describe('health-check and rollback decisions', () => {
     expect(journal.phases.at(-1)?.phase).toBe('needs-manual')
   })
 
+  it('does not declare recovery or clear its write-stop flag when the prior app is not healthy', async () => {
+    const s = makeIo()
+    s.controls.migrationDiff = ['prisma/migrations/20261112_add/migration.sql']
+    s.controls.healthOk = false
+    s.controls.previousHealthOk = false
+    const err = await refuse(deploy({ ...opts, withMaintenance: true }, s.io))
+    expect(err.code).toBe('SWITCH_RECOVERY_FAILED')
+    expect(await exists(`${root}/shared/maintenance.flag`)).toBe(true)
+    expect(await exists(`${root}/releases/aaaaaaa/.env`)).toBe(true)
+    expect(await exists(`${root}/releases/.deploy-lock`)).toBe(false)
+  })
+
+  it('binds the acceptance to the actual running target and checks the prior target after rollback', async () => {
+    const s = makeIo()
+    const attempts: string[] = []
+    const normal = s.io.healthProbe
+    s.io.healthProbe = async (probe: { name: string; expectedDir?: string; buildId?: string }) => {
+      if (probe.name === 'runtime-identity') {
+        attempts.push(`${probe.expectedDir}|${probe.buildId}`)
+        return !probe.expectedDir?.endsWith('/bbbbbbb') // wrong live cwd, while all URLs still return 200
+      }
+      return normal(probe)
+    }
+    expect((await refuse(deploy(opts, s.io))).code).toBe('HEALTH_FAILED_ROLLED_BACK')
+    expect(attempts).toEqual([
+      `${root}/releases/bbbbbbb|test-build-id`, `${root}/releases/aaaaaaa|test-build-id`,
+    ])
+  })
+
   it('successful deploy writes a manifest with sha, buildId and acceptance', async () => {
     const s = makeIo()
     const result = await deploy(opts, s.io)
@@ -532,14 +563,20 @@ describe('pm2 start failure after delete restores the previous release', () => {
     expect(await exists(`${root}/releases/.deploy-lock`)).toBe(false)
   })
 
-  it('switch failure where the previous release ALSO cannot start reports APP DOWN', async () => {
+  it('switch failure with both start attempts failing requires manual intervention', async () => {
     const s = makeIo()
-    s.io.restartApp = async () => {
-      throw new Error('pm2 down entirely')
+    const attempts: string[] = []
+    s.io.restartApp = async (dir: string) => {
+      attempts.push(dir)
+      throw new Error('pm2 start failed')
     }
     const err = await refuse(deploy(opts, s.io))
     expect(err.code).toBe('SWITCH_FAILED')
-    expect(err.message).toContain('APP IS DOWN')
+    expect(err.message).toContain('manual intervention required')
+    expect(err.detail).toMatchObject({
+      recovery: { previousRestarted: false, restartError: 'Error: pm2 start failed' },
+    })
+    expect(attempts).toEqual([`${root}/releases/bbbbbbb`, `${root}/releases/aaaaaaa`])
   })
 })
 

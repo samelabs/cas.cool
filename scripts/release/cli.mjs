@@ -95,15 +95,17 @@ async function fetchCheckRuns(sha) {
   return data.check_runs ?? []
 }
 
-async function currentReleaseDir() {
-  if (CONF.currentDirEnv) return CONF.currentDirEnv
+async function livePm2App() {
   // Always re-read after claiming the release lock. A different release
   // may have completed between the initial preflight and the lock claim.
   const r = await sh(`${PM2_ENV} pm2 jlist`)
   if (r.code !== 0) throw new Error('pm2 jlist failed — cannot resolve current release dir')
   const apps = JSON.parse(r.stdout || '[]')
-  const app = apps.find((a) => a.name === CONF.pm2App && a.pm2_env?.status === 'online' && a.pid > 0)
-  return app?.pm2_env?.pm_cwd ?? ''
+  return apps.find((a) => a.name === CONF.pm2App && a.pm2_env?.status === 'online' && a.pid > 0)
+}
+
+async function currentReleaseDir() {
+  return CONF.currentDirEnv || (await livePm2App())?.pm2_env?.pm_cwd || ''
 }
 
 const io = {
@@ -215,9 +217,14 @@ const io = {
       const r = await sh(`${CONF.psqlCmd} -c '${probe.url}'`)
       return r.code === 0 && r.stdout.trim() === '1'
     }
-    if (probe.kind === 'BUILD_ID') {
-      const r = await sh(`test -s ${probe.url}/.next/BUILD_ID`)
-      return r.code === 0
+    if (probe.kind === 'RUNNING_BUILD') {
+      const app = await livePm2App()
+      if (!app?.pm2_env?.pm_cwd || !probe.buildId) return false
+      const expected = await fsp.realpath(probe.expectedDir)
+      if (await fsp.realpath(app.pm2_env.pm_cwd) !== expected) return false
+      if (process.platform === 'linux' && await fsp.realpath(`/proc/${app.pid}/cwd`) !== expected) return false
+      const actual = await fsp.readFile(path.join(expected, '.next', 'BUILD_ID'), 'utf8')
+      return actual.trim() === probe.buildId
     }
     throw new Error(`unknown probe kind ${probe.kind}`)
   },
