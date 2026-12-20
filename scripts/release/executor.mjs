@@ -283,8 +283,8 @@ export async function deploy(opts, io) {
   const lockPath = `${opts.releasesRoot}/.deploy-lock`
   // Read-only admission first. Repeat while locked: another deploy may have
   // changed the live SHA, target directory or free space in the meantime.
-  await preflight(opts, io)
-  await acquireLock(lockPath, io)
+  const admitted = await preflight(opts, io)
+  await acquireLock(lockPath, admitted.sha, io)
   let pre
   let journal
   const flag = `${opts.sharedRoot}/maintenance.flag`
@@ -578,20 +578,22 @@ async function retention(opts, pre, io) {
   return { kept: [...keepSet], removed: doomed }
 }
 
-async function acquireLock(lockPath, io) {
-  if (await io.exists(lockPath)) {
-    let lock = null
-    try {
-      lock = await io.readJson(lockPath)
-    } catch {
-      lock = null // unreadable/corrupt lock file — treat as stale, reclaim
+async function acquireLock(lockPath, sha, io) {
+  try {
+    // One atomic filesystem claim. A different process could be between
+    // creating the lock and writing its metadata: never reclaim it on sight.
+    await io.writeExclusive(lockPath, { pid: io.selfPid(), sha, ts: io.now() })
+  } catch (err) {
+    if (err?.code !== 'EEXIST') {
+      throw new DeployRefused('DEPLOY_LOCK_ERROR', 'cannot record exclusive deploy ownership; inspect the lock and disk before retrying', String(err))
     }
-    if (lock && io.pidAlive(lock.pid)) {
-      throw new DeployRefused('DEPLOY_LOCKED', `another deploy (pid ${lock.pid}, sha ${String(lock.sha).slice(0, 8)}) is running`, lock)
-    }
-    await io.rm(lockPath) // stale lock — reclaim
+    const lock = await io.readJson(lockPath).catch(() => null)
+    throw new DeployRefused(
+      'DEPLOY_LOCKED',
+      'another release may own the deployment lock; do not reclaim it until the process, journal and live version have been verified',
+      lock && typeof lock === 'object' ? { pid: lock.pid, sha: lock.sha, ts: lock.ts } : undefined,
+    )
   }
-  await io.writeJson(lockPath, { pid: io.selfPid(), sha: 'pending', ts: io.now() })
 }
 
 async function phase(journal, name, io) {

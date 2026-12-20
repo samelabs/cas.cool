@@ -95,21 +95,15 @@ async function fetchCheckRuns(sha) {
   return data.check_runs ?? []
 }
 
-let cachedCurrentDir = null
-
 async function currentReleaseDir() {
-  if (cachedCurrentDir) return cachedCurrentDir
-  if (CONF.currentDirEnv) {
-    cachedCurrentDir = CONF.currentDirEnv
-    return cachedCurrentDir
-  }
-  // The running release IS the app's PM2 cwd — production has no symlink.
+  if (CONF.currentDirEnv) return CONF.currentDirEnv
+  // Always re-read after claiming the release lock. A different release
+  // may have completed between the initial preflight and the lock claim.
   const r = await sh(`${PM2_ENV} pm2 jlist`)
   if (r.code !== 0) throw new Error('pm2 jlist failed — cannot resolve current release dir')
   const apps = JSON.parse(r.stdout || '[]')
-  const app = apps.find((a) => a.name === CONF.pm2App)
-  cachedCurrentDir = app?.pm2_env?.pm_cwd ?? ''
-  return cachedCurrentDir
+  const app = apps.find((a) => a.name === CONF.pm2App && a.pm2_env?.status === 'online' && a.pid > 0)
+  return app?.pm2_env?.pm_cwd ?? ''
 }
 
 const io = {
@@ -118,14 +112,7 @@ const io = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   selfPid: () => process.pid,
-  pidAlive: (pid) => {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch {
-      return false
-    }
-  },
+  writeExclusive: (p, v) => fsp.writeFile(p, JSON.stringify(v) + '\n', { flag: 'wx', mode: 0o600 }),
   exists: (p) => fsp.access(p).then(() => true, () => false),
   readFile: (p) => fsp.readFile(p, 'utf8'),
   readJson: async (p) => JSON.parse(await fsp.readFile(p, 'utf8')),

@@ -37,7 +37,6 @@ interface ScriptedIo {
     healthOk: boolean
     migrationDiff: string[]
     destructiveSql: boolean
-    alivePids: Set<number>
   }
 }
 
@@ -51,7 +50,6 @@ function makeIo(): ScriptedIo {
     healthOk: true,
     migrationDiff: [],
     destructiveSql: false,
-    alivePids: new Set(),
   }
   const exec = async (cmd: string) => {
     calls.push(cmd)
@@ -110,8 +108,9 @@ function makeIo(): ScriptedIo {
     now: () => 1_700_000_000_000,
     sleep: async () => {}, // tests never actually wait
     selfPid: () => 4242,
-    pidAlive: (pid: number) => controls.alivePids.has(pid),
     exists: (p: string) => fsp.access(p).then(() => true, () => false),
+    writeExclusive: (p: string, value: unknown) =>
+      fsp.writeFile(p, JSON.stringify(value), { flag: 'wx', mode: 0o600 }),
     readFile: async (p: string) => {
       if (p.endsWith('BUILD_ID') && !await fsp.access(p).then(() => true, () => false)) return 'test-build-id\n'
       return fsp.readFile(p, 'utf8')
@@ -453,23 +452,38 @@ describe('retention and concurrency', () => {
     expect(remaining).toEqual(['aaaaaaa', 'bbbbbbb'])
   })
 
-  it('refuses a concurrent deploy while the lock holder is alive, reclaims a stale lock', async () => {
+  it('admits exactly one simultaneous release on an initially unlocked directory', async () => {
     const s = makeIo()
-    await fsp.writeFile(`${root}/releases/.deploy-lock`, JSON.stringify({ pid: 999, sha: 'zzz', ts: 1 }))
-    s.controls.alivePids.add(999)
-    const err = await refuse(deploy(opts, s.io))
-    expect(err.code).toBe('DEPLOY_LOCKED')
-
-    const s2 = makeIo() // pid 999 not alive here
-    const result = await deploy(opts, s2.io)
-    expect(result.ok).toBe(true)
+    const path = `${root}/releases/.deploy-lock`
+    const realExists = s.io.exists
+    // On the old check-then-write path, make both contenders observe "free".
+    // The exclusive create path never consults exists() to claim the lock.
+    let readers = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    s.io.exists = async (p: string) => {
+      if (p !== path) return realExists(p)
+      if (++readers === 2) release()
+      await gate
+      return false
+    }
+    const results = await Promise.allSettled([deploy(opts, s.io), deploy(opts, s.io)])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { code: 'DEPLOY_LOCKED' },
+    })
+    expect(s.calls.filter((c) => c.startsWith('RESTART-APP'))).toHaveLength(1)
   })
 
-  it('a corrupt (unreadable) lock file is treated as stale and reclaimed', async () => {
-    const s = makeIo()
-    await fsp.writeFile(`${root}/releases/.deploy-lock`, 'not-json{')
-    const result = await deploy(opts, s.io)
-    expect(result.ok).toBe(true)
+  it('refuses to reclaim an active, stale-looking, or unreadable lock and leaves it intact', async () => {
+    const lock = `${root}/releases/.deploy-lock`
+    for (const value of [JSON.stringify({ pid: 999, sha: 'b'.repeat(40), ts: 1 }), 'not-json{', '']) {
+      await fsp.writeFile(lock, value)
+      const s = makeIo()
+      expect((await refuse(deploy(opts, s.io))).code).toBe('DEPLOY_LOCKED')
+      expect(await fsp.readFile(lock, 'utf8')).toBe(value)
+      expect(s.calls.find((c) => /mkdir|npm ci|STOP-APP|RESTART-APP/.test(c))).toBeUndefined()
+    }
   })
 
   it('an interrupted deploy (state journal present) requires explicit --resume', async () => {
