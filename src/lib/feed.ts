@@ -193,7 +193,12 @@ interface ChronoParams {
   postWhere?: Prisma.PostWhereInput
 }
 
-async function chronologicalPage(params: ChronoParams): Promise<FeedResult> {
+type ChronologicalFeedDb = Pick<Prisma.TransactionClient, 'bookmark' | 'post'>
+
+async function chronologicalPage(
+  params: ChronoParams,
+  db: ChronologicalFeedDb = prisma,
+): Promise<FeedResult> {
   const { userId, take, cursor, order, filter, dedupeByAuthor, postWhere } = params
   const where: Prisma.PostWhereInput = { deletedAt: null }
 
@@ -219,7 +224,7 @@ async function chronologicalPage(params: ChronoParams): Promise<FeedResult> {
   //    product filter). Uses a windowed approach: fetch recent posts via
   //    the createdAt index, then deduplicate in application code.
   if (dedupeByAuthor && !filter.bookmarkedBy && !filter.authorId && !postWhere) {
-    return dedupedByAuthorPage({ userId, take, cursor, order, filter })
+    return dedupedByAuthorPage({ userId, take, cursor, order, filter }, db)
   }
 
   // Bookmarks: join table ordering (Bookmark.createdAt, Bookmark.id) composite keyset.
@@ -236,7 +241,7 @@ async function chronologicalPage(params: ChronoParams): Promise<FeedResult> {
         { createdAt: d, id: { lt: cursorId } },
       ]
     }
-    const bookmarks = await prisma.bookmark.findMany({
+    const bookmarks = await db.bookmark.findMany({
       where: bookmarkWhere,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take,
@@ -274,7 +279,7 @@ async function chronologicalPage(params: ChronoParams): Promise<FeedResult> {
       ? { ...postInclude(userId), parent: { select: { author: { select: { username: true } } } } }
       : postInclude(userId)
 
-  const posts = await prisma.post.findMany({
+  const posts = await db.post.findMany({
     where,
     include,
     orderBy: [{ createdAt: order }, { id: order }],
@@ -289,6 +294,20 @@ async function chronologicalPage(params: ChronoParams): Promise<FeedResult> {
   return { posts, nextCursor }
 }
 
+export function getPostReplyFeed(
+  postId: string,
+  take: number,
+  userId?: string,
+  db?: ChronologicalFeedDb,
+): Promise<FeedResult> {
+  return chronologicalPage({
+    filter: { childOf: postId },
+    order: 'asc',
+    take: normalizePageSize(take),
+    userId,
+  }, db)
+}
+
 // ─── Deduped-by-author page (anti-spam for latest feed) ──────
 
 async function dedupedByAuthorPage(params: {
@@ -297,7 +316,7 @@ async function dedupedByAuthorPage(params: {
   cursor?: string
   order: 'asc' | 'desc'
   filter: FeedFilter
-}): Promise<FeedResult> {
+}, db: ChronologicalFeedDb): Promise<FeedResult> {
   const { userId, take, cursor, order, filter } = params
 
   // Windowed approach: fetch up to `take * 5` recent posts using the
@@ -328,7 +347,7 @@ async function dedupedByAuthorPage(params: {
   // The window is only for choosing authors. Do not hydrate relations for
   // candidates that will be discarded: each included post brings author,
   // quote and viewer-interaction queries into the feed path.
-  const candidates = await prisma.post.findMany({
+  const candidates = await db.post.findMany({
     where,
     orderBy: [{ createdAt: order }, { id: order }],
     take: fetchSize,
@@ -383,7 +402,7 @@ async function dedupedByAuthorPage(params: {
       : null
 
   if (selected.length === 0) return { posts: [], nextCursor }
-  const hydrated = await prisma.post.findMany({
+  const hydrated = await db.post.findMany({
     where: { id: { in: selected.map((post) => post.id) }, deletedAt: null },
     include: postInclude(userId),
   })
