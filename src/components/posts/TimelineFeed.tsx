@@ -1,6 +1,6 @@
 'use client'
 
-import { getScrollY, scrollToY } from '@/lib/scroll-context'
+import { scrollToY } from '@/lib/scroll-context'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@/lib/i18n'
 import useSWRInfinite from 'swr/infinite'
@@ -13,6 +13,7 @@ import { FEED_PAGE_SIZE } from '@/lib/feed-constants'
 import { usePullToRefresh } from '@/lib/usePullToRefresh'
 import { useBrowseScroll } from '@/components/posts/BrowseStateProvider'
 import type { SafePost } from '@/lib/types'
+import { useToast } from '@/components/ui/Toast'
 import { get, swrFetcher } from '@/lib/api-client'
 
 /** Build the cache key for a given page. This string is now purely a SWR
@@ -163,13 +164,14 @@ function Tabs({
   if (tabs.length <= 1) return null
 
   return (
-    <nav className="flex border-b border-line bg-surface">
+    <nav aria-label={t.feed.timelineNavigation} className="flex border-b border-line bg-surface">
       {tabs.map((t) => {
         const active = tab === t.id
         return (
           <button
             key={t.id}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(t.id)}
             className={cn(
               'relative flex-1 py-3.5 text-center text-base font-semibold transition-colors hover:bg-surface-hover',
@@ -204,6 +206,7 @@ function TimelineFeedInner({
   tab: TabId
   onTabChange: (t: TabId) => void
 }) {
+  const { showToast } = useToast()
   const [newPostsCount, setNewPostsCount] = useState(0)
   const [bannerLoading, setBannerLoading] = useState(false)
 
@@ -289,13 +292,19 @@ function TimelineFeedInner({
 
   const refreshNewPosts = useCallback(async () => {
     const since = newestSeenRef.current
-    if (!since) return
 
     try {
+      // An empty timeline has no watermark. Refresh page one instead of
+      // turning pull-to-refresh into a no-op until a full page reload.
+      if (!since || !data) {
+        await mutate()
+        return true
+      }
+
       const result = await get<{ posts: SafePost[]; nextCursor: string | null }>(
         `/api/posts?tab=${tab}&since=${encodeURIComponent(since.toISOString())}&take=50`,
       )
-      if (!result.ok || !result.data) return
+      if (!result.ok || !result.data) throw new Error(t.feed.failedToRefresh)
       const fetched = result.data.posts || []
 
       if (fetched.length > 0) {
@@ -316,15 +325,18 @@ function TimelineFeedInner({
       }
 
       setNewPostsCount(0)
+      return true
     } catch {
-      // Silently fail — pull-to-refresh just snaps back
+      showToast(t.feed.failedToRefresh, 'error')
+      return false
     }
-  }, [tab, mutate])
+  }, [tab, data, mutate, showToast])
 
   // ─── Pull-to-refresh ───
 
+  const refreshOnPull = useCallback(async () => { await refreshNewPosts() }, [refreshNewPosts])
   const { pullDistance, isPulling, isRefreshing } = usePullToRefresh({
-    onRefresh: refreshNewPosts,
+    onRefresh: refreshOnPull,
   })
 
   // ─── New posts banner polling (Latest only) ───
@@ -411,36 +423,51 @@ function TimelineFeedInner({
 
   const handleBannerClick = useCallback(async () => {
     setBannerLoading(true)
-    await refreshNewPosts()
+    const refreshed = await refreshNewPosts()
     setBannerLoading(false)
-    scrollToY(0, 'smooth')
+    if (refreshed) scrollToY(0, 'smooth')
   }, [refreshNewPosts])
 
   // ─── Infinite scroll ───
 
   const sentinelRef = useRef<HTMLDivElement>(null)
-  const hasLeftViewportRef = useRef(false)
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el || reachingEnd) return
+  const paginationInFlight = useRef(false)
+  const hasMore = !reachingEnd && Boolean(lastPage?.posts.length && lastPage.nextCursor)
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0]
-        if (!entry) return
-        if (entry.isIntersecting) {
-          if (hasLeftViewportRef.current) {
-            setSize((s) => s + 1)
-          }
-        } else {
-          hasLeftViewportRef.current = true
-        }
-      },
-      { rootMargin: '400px' },
-    )
-    observer.observe(el)
+  const loadMore = useCallback(async () => {
+    if (!hasMore || error || isLoadingMore || paginationInFlight.current) return
+    paginationInFlight.current = true
+    try {
+      await setSize((pages) => pages + 1)
+    } catch {
+      // SWR exposes the failure alongside the existing pages.
+    } finally {
+      paginationInFlight.current = false
+    }
+  }, [hasMore, error, isLoadingMore, setSize])
+
+  const retry = useCallback(async () => {
+    if (paginationInFlight.current || isValidating) return
+    paginationInFlight.current = true
+    try {
+      await mutate()
+    } catch {
+      // The retry action stays available if the network is still unavailable.
+    } finally {
+      paginationInFlight.current = false
+    }
+  }, [isValidating, mutate])
+
+  useEffect(() => {
+    const target = sentinelRef.current
+    if (!target || !hasMore || error || isLoadingMore) return
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) void loadMore()
+    }, { rootMargin: '300px' })
+    observer.observe(target)
     return () => observer.disconnect()
-  }, [setSize, reachingEnd])
+  }, [hasMore, error, isLoadingMore, loadMore])
 
   // ─── Render ───
 
@@ -473,7 +500,7 @@ function TimelineFeedInner({
         />
       )}
 
-      {posts.length === 0 && !!data && !isValidating ? (
+      {posts.length === 0 && !!data && !isValidating && !error ? (
         <div className="px-4 py-16 text-center text-ink-muted">
           <FlaskIcon className="mx-auto mb-3 h-10 w-10 text-ink-faint" />
           <p className="text-lg font-semibold text-ink-muted">
@@ -508,9 +535,20 @@ function TimelineFeedInner({
             </div>
           )}
 
-          {error && (
-            <div className="py-6 text-center text-sm text-danger">
-              {t.feed.failedToLoad}
+          {error ? (
+            <div className="flex flex-col items-center gap-1 px-4 py-5 text-center">
+              <p role="status" className="text-sm text-ink-muted">{t.feed.failedToLoad}</p>
+              <button type="button" disabled={isValidating} onClick={retry}
+                className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline disabled:opacity-50">
+                {isValidating ? t.common.loadingEllipsis : t.common.retry}
+              </button>
+            </div>
+          ) : hasMore && !isLoadingMore && (
+            <div className="px-4 py-2 text-center">
+              <button type="button" onClick={loadMore}
+                className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline">
+                {t.feed.loadMore}
+              </button>
             </div>
           )}
         </>

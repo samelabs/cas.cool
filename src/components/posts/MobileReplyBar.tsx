@@ -1,22 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { t } from '@/lib/i18n'
+import { cn } from '@/lib/cn'
 import { Avatar } from '@/components/ui/Avatar'
-import { Button } from '@/components/ui/Button'
-import { AutoResizeTextarea } from '@/components/ui/AutoResizeTextarea'
-import { useAuth } from '@/components/Providers'
-import { useToast } from '@/components/ui/Toast'
-import { extractCASNumber } from '@/lib/utils'
-import { maxPostLength } from '@/lib/permissions'
-import type { SafePost } from '@/lib/types'
-import { post } from '@/lib/api-client'
-
-export interface MobileReplyBarProps {
-  postId: string
-  /** Called with the fully-serialized post returned by the API (HTTP 201). */
-  onReply?: (post: SafePost) => void
-}
+import { ReplyEditor, type ReplyEditorProps } from '@/components/posts/ReplyEditor'
 
 /**
  * Floating reply bar shown above the mobile bottom nav.
@@ -33,12 +22,11 @@ export interface MobileReplyBarProps {
  *   State updates are throttled through requestAnimationFrame so the bar
  *   doesn't jitter frame-by-frame during the keyboard's ~300ms open animation.
  */
-export default function MobileReplyBar({ postId, onReply }: MobileReplyBarProps) {
-  const { currentUser } = useAuth()
-  const { showToast } = useToast()
+export default function MobileReplyBar({ target, author, composer }: Omit<ReplyEditorProps, 'onClose'>) {
   const [expanded, setExpanded] = useState(false)
-  const [content, setContent] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const prompt = composer.content.trim() ? t.messages.resumeReply(target) : t.messages.replyTo(target)
+  const editorId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
   // Top edge of the bar in layout-viewport px while the keyboard is open
   // (null = keyboard closed, bar stays in its default slot).
   const [anchorTopPx, setAnchorTopPx] = useState<number | null>(null)
@@ -85,7 +73,6 @@ export default function MobileReplyBar({ postId, onReply }: MobileReplyBarProps)
     const vv = window.visualViewport
     if (!vv) return
 
-    maxVhRef.current = 0
     let rafId = 0
     const update = () => {
       cancelAnimationFrame(rafId)
@@ -122,103 +109,47 @@ export default function MobileReplyBar({ postId, onReply }: MobileReplyBarProps)
     return () => { delete document.body.dataset.replyBarOpen }
   }, [keyboardOn])
 
-  if (!currentUser) return null
-
-  const charLimit = maxPostLength(currentUser)
-  const canSubmit = content.trim().length > 0 && !submitting
+  const openBar = () => {
+    // Capture the viewport before focusing; listening only after the
+    // keyboard opens can accidentally use the reduced height as baseline.
+    maxVhRef.current = window.visualViewport?.height ?? 0
+    flushSync(() => setExpanded(true))
+    barRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
+  }
 
   const closeBar = () => {
     setExpanded(false)
     setAnchorTopPx(null)
-  }
-
-  const submit = async () => {
-    if (!canSubmit) return
-    setSubmitting(true)
-    try {
-      const casNumber = extractCASNumber(content)
-      const result = await post<SafePost>('/api/posts', {
-        content,
-        parentId: postId,
-        casNumbers: casNumber ? [casNumber] : [],
-        images: [],
-      })
-      if (!result.ok) {
-        throw new Error(result.error || t.messages.failedToReply)
-      }
-      // Action returns the full serialized post — optimistic update via callback.
-      // No router.refresh() — that would destroy the DOM, lose focus, and
-      // cause the "input drift" bug on mobile.
-      const created = result.data!
-      onReply?.(created)
-      setContent('')
-      closeBar()
-      showToast(t.messages.replyPosted, 'success', 2000)
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : t.errors.somethingWrong, 'error')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  if (expanded) {
-    return (
-      <div
-        ref={barRef}
-        className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 md:hidden"
-        style={anchorTopPx != null ? { top: `${anchorTopPx}px`, bottom: 'auto' } : undefined}
-      >
-        <div
-          className="mx-auto w-full max-w-[600px] border-t border-line bg-surface p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
-          style={anchorTopPx != null ? { paddingBottom: '0.75rem' } : undefined}
-        >
-          <div className="flex gap-2">
-            <Avatar
-              src={currentUser.avatar}
-              name={currentUser.displayName || currentUser.username}
-              username={currentUser.username}
-              size="sm"
-            />
-            <AutoResizeTextarea
-              autoFocus
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              minRows={3}
-              maxHeight={200}
-              placeholder={t.messages.replyPlaceholder}
-              maxLength={charLimit + 50}
-            />
-          </div>
-          <div className="mt-2 flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => { closeBar(); setContent('') }}>
-              {t.common.cancel}
-            </Button>
-            <Button size="sm" loading={submitting} disabled={!canSubmit} onClick={submit}>
-              {t.compose.reply}
-            </Button>
-          </div>
-        </div>
-      </div>
-    )
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 md:hidden">
+    <div
+      ref={barRef}
+      className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 md:hidden"
+      style={anchorTopPx != null ? { top: `${anchorTopPx}px`, bottom: 'auto' } : undefined}
+    >
       <button
+        ref={trigger}
         type="button"
-        onClick={() => setExpanded(true)}
-        className="mx-auto flex w-full max-w-[600px] items-center gap-2 border-t border-line bg-surface/95 px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] backdrop-blur-lg"
+        onClick={openBar}
+        hidden={expanded}
+        aria-label={prompt}
+        aria-expanded={expanded}
+        aria-controls={editorId}
+        className={cn(
+          'mx-auto min-h-12 w-full max-w-[600px] items-center gap-3 border-t border-line bg-surface/95 px-4 py-2.5 text-left backdrop-blur-lg',
+          expanded ? 'hidden' : 'flex',
+        )}
       >
-        <Avatar
-          src={currentUser.avatar}
-          name={currentUser.displayName || currentUser.username}
-          username={currentUser.username}
-          size="sm"
-        />
-        <span className="flex-1 text-left text-sm text-ink-faint">
-          {t.messages.replyPlaceholder}
+        <Avatar src={author.avatar} name={author.displayName || author.username} username={author.username} size="sm" />
+        <span className="min-w-0 flex-1 truncate text-sm text-ink-muted">
+          {prompt}
         </span>
       </button>
+      <div id={editorId} hidden={!expanded} className="mx-auto w-full max-w-[600px] border-t border-line bg-surface p-3">
+        {expanded && <ReplyEditor target={target} author={author} composer={composer} onClose={closeBar} />}
+      </div>
     </div>
   )
 }
