@@ -54,20 +54,19 @@ release checkout and the already approved full SHA:
 git fetch --prune origin
 git switch --detach "$SHA"
 git merge-base --is-ancestor "$SHA" origin/main
-node scripts/release/cli.mjs preflight --sha "$SHA"
+cascool-release preflight --sha "$SHA"
 ```
 
-Preflight is read-only: it checks the exact GitHub `checks` result, resolves
-the current release from PM2, classifies the migration diff, checks disk space
-(at least **8,000 MB free** on the releases filesystem; leave extra headroom for the candidate build and a rollback),
-and reports pending
-migrations against the current release. Independently run
-`./node_modules/.bin/prisma migrate status` with the current release's normal
-environment and check its exit status; the preflight count alone does not
-prove the database is reachable or healthy. Check that the currently running
-release and its built artifacts will be retained, shared media is accessible,
-no deployment or maintenance is in progress, and database and media backups
-are usable. Do not skip a failed gate, lower the disk floor, or remove the
+Use the dedicated `cascool-release` entry point, not the shared PM2
+registry. Its `status` command verifies the isolated supervisor and live app
+have a 0/0 raw CORE limit. Preflight checks the exact GitHub `checks` result,
+current PM2 release, migrations (including successful Prisma status),
+filesystem headroom and applicable artifact evidence without building or
+switching. See [space and retained-build admission](SPACE-AND-RETAINED.md)
+for the measured build budget and the smaller same-schema retained-build path.
+A passing preflight is not proof of schema compatibility or public health.
+Verify the previous build and usable backups, any active deployment lock, and
+who owns any existing maintenance gate. Do not bypass the budget or delete a
 rollback build or shared data to make space.
 
 Review the actual migration SQL; the script's classification is not a schema
@@ -118,17 +117,19 @@ With the production switch approved, run from the same dedicated server
 checkout and recheck against the same full SHA:
 
 ```bash
-node scripts/release/cli.mjs preflight --sha "$SHA"
-node scripts/release/cli.mjs deploy --sha "$SHA"
+cascool-release preflight --sha "$SHA"
+cascool-release deploy --sha "$SHA"
 ```
 
-The [executor](../scripts/release/executor.mjs) prepares a separate build from
-`git archive`, reuses the runtime environment and shared media, runs required
-migrations, writes a manifest, and re-registers the existing PM2 app. A short
-cutover is possible; this is **not** zero-downtime deploy automation. It checks
-the homepage, posts API, MCP initialize route, database, and build marker
-directly at the origin. Do not use an in-place build, `git pull` on live files,
-or a generic PM2 reload as the production release path.
+The [executor](../scripts/release/executor.mjs) takes an exclusive release
+lock, prepares a separate exact-SHA build, reuses the runtime environment and
+shared media, runs any required migrations, writes a manifest, and
+re-registers only the CAS.cool app. It verifies the running build identity,
+homepage, posts API, MCP route and database at the origin. A short cutover is
+possible; this is **not** zero-downtime deploy automation. Do not use an
+in-place build, `git pull` on live files, or a generic PM2 reload. An
+operator-owned edge or reverse-proxy maintenance gate remains in place until
+separately cleared. A build healthy behind that gate is not yet public.
 
 Before marking the release live, verify PM2's running directory and its
 `deploy-manifest.json` identify the approved SHA and that the site works
@@ -145,31 +146,31 @@ manifest holds origin acceptance; it is not proof of external acceptance.
 
 - **Before switching:** inspect the executor output and the target's
   `.deploy-state.json`; verify the existing app and maintenance state. Do not
-  retry blindly or delete the lock. Use `--resume` only after resolving the
-  recorded problem, confirming the database and running version, and deciding
-  to rerun the same SHA.
+  retry blindly. The exclusive lock is never auto-reclaimed: after an
+  interrupted process, verify the recorded owner is gone, the retained
+  journal and the actual running version before an operator clears it. Use
+  `--resume` only for verified pre-migration staging or build interruption on
+  the same SHA.
 - **At cutover or failed origin health:** the executor attempts to bring back
-  the previous retained release where safe. Verify what PM2 is actually
-  running, the maintenance flag and public health; do not assume recovery or
-  a data rollback. If the new build started after a destructive migration
+  the previous retained release where safe, and checks its running identity
+  and origin health before reporting recovery or clearing a release-owned
+  maintenance flag. Verify public routing separately; no database rollback
+  is automatic. If the new build started after a destructive migration
   fails the health checks, the executor leaves maintenance enabled for
   operator-led recovery instead of reopening the old app.
 - **After cutover (external or business check failure):** record the failure,
   then roll back to the previous full SHA from the manifest after checking
-  schema compatibility. With no schema difference, preflight that exact SHA
-  and redeploy it using the same executor:
+  schema compatibility. For a previously accepted same-schema build, use the
+  retained path without rebuilding or applying migrations:
 
   ```bash
-  node scripts/release/cli.mjs preflight --sha "$PREVIOUS_SHA"
-  node scripts/release/cli.mjs deploy --sha "$PREVIOUS_SHA"
+  cascool-release preflight --sha "$PREVIOUS_SHA" --reuse-built
+  cascool-release deploy --sha "$PREVIOUS_SHA" --reuse-built
   ```
 
-  If a faster switch back to the
-  previous retained build is needed, the deploy operator verifies its build
-  marker, runtime environment and schema compatibility before re-registering
-  only the CAS.cool PM2 process from that directory with the established
-  runtime settings (the same switch used by the executor). The CLI does not
-  have a separate `rollback` command. An incompatible or partly applied
-  migration requires the agreed database recovery plan; do not reopen writes
-  on an incompatible build. Repeat origin and public checks and record the
+  If retained admission fails, inspect the missing evidence and do not start
+  an unverified artifact manually. A normal rebuild is subject to the usual
+  exact-SHA gates and cannot overwrite an existing release directory.
+  An incompatible or partly applied migration requires the agreed database
+  recovery plan; do not reopen writes on an incompatible build. Repeat origin and public checks and record the
   restored SHA and reason. Leave the Git history and published tag intact.
