@@ -58,6 +58,7 @@ export function ComposeBox({
   const [submitError, setSubmitError] = useState('')
   const submitLock = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const casButtonRef = useRef<HTMLButtonElement>(null)
 
   // Manually specified CAS numbers (via flask button)
   const [casNumbers, setCasNumbers] = useState<string[]>(() =>
@@ -308,7 +309,15 @@ export function ComposeBox({
                 onChange={(e) => setCasInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') { e.preventDefault(); addCasNumber() }
-                  if (e.key === 'Escape') { setShowCasInput(false); setCasInput('') }
+                  if (e.key === 'Escape') {
+                    // Escape belongs to this nested editor first. Letting its
+                    // default action reach the native dialog cancels the draft.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setShowCasInput(false)
+                    setCasInput('')
+                    casButtonRef.current?.focus({ preventScroll: true })
+                  }
                 }}
                 placeholder={t.compose.casPlaceholder}
                 className="min-w-0 flex-1 rounded-lg bg-surface-hover px-3 py-1.5 font-mono text-base text-ink placeholder:text-ink-faint focus:bg-surface focus:outline-none"
@@ -402,6 +411,7 @@ export function ComposeBox({
               {/* Flask button — specify CAS number */}
               <button
                 type="button"
+                ref={casButtonRef}
                 onClick={() => setShowCasInput(!showCasInput)}
                 className={cn(
                   'rounded-full p-2 transition-colors hover:bg-brand-tint',

@@ -130,7 +130,18 @@ async function runEngine(name, browserType, evidence) {
   // ── CAS page (a CAS number that exists in the perf seed, 124 posts) ──
   await page.goto(`${BASE}/cas/3695000-30-8`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(2800)
-  await phase('cas-load')
+  const casBefore = await phase('cas-load')
+  // Duplicate activation in one render turn must not queue an extra cursor.
+  // The button is exercised without scrolling the sentinel into view, so
+  // only the explicit user continuation is measured here.
+  const nextPage = page.getByRole('button', { name: 'Load more posts', exact: true })
+  await nextPage.waitFor()
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent?.trim() === 'Load more posts' && !b.disabled))
+  await nextPage.evaluate(el => { el.click(); el.click() })
+  await page.waitForFunction(before => document.querySelectorAll('main article').length > before, casBefore.articles)
+  await page.waitForTimeout(1000)
+  const casManual = await phase('cas-manual-duplicate')
+  assert.equal(casManual.cursorCalls - casBefore.cursorCalls, 1, `${name}: one continuation for duplicate activation`)
   await scrollToEnd(page)
   await page.waitForTimeout(1500)
   await scrollToEnd(page)
@@ -174,7 +185,7 @@ async function runEngine(name, browserType, evidence) {
   if (cancellation) {
     const { editor, ...result } = cancellation
     evidence[name].phases['compose-cancel'] = result
-    assert.ok(result.nativeModal && result.sameUrl && result.focusRestored && result.cleared &&
+    assert.ok(result.nativeModal && result.nestedEscape && result.sameUrl && result.focusRestored && result.cleared &&
       result.before > 0 && Math.abs(result.after - result.before) <= 120, `${name}: cancel preserves feed, scroll and focus`)
   }
   const editor = cancellation?.editor ?? await openComposer(page)

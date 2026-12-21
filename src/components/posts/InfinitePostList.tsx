@@ -129,9 +129,23 @@ function InfinitePostListInner({
     (data?.length ?? 0) >= MAX_PAGES
   const isLoadingMore = isValidating && size > 0 && (data?.length ?? 0) < size && (data?.length ?? 0) > 0
 
-  const loadMore = useCallback(() => {
-    if (!reachingEnd && !error && !isValidating) void setSize(s => s + 1)
+  // Match the timeline's single continuation guard: button and observer
+  // can fire before React commits the isValidating update.
+  const paginationInFlight = useRef(false)
+  const loadMore = useCallback(async () => {
+    if (reachingEnd || error || isValidating || paginationInFlight.current) return
+    paginationInFlight.current = true
+    try { await setSize(s => s + 1) }
+    catch { /* SWR keeps the existing pages and exposes its error. */ }
+    finally { paginationInFlight.current = false }
   }, [reachingEnd, error, isValidating, setSize])
+  const retry = useCallback(async () => {
+    if (isValidating || paginationInFlight.current) return
+    paginationInFlight.current = true
+    try { await mutate() }
+    catch { /* The same retry action remains available. */ }
+    finally { paginationInFlight.current = false }
+  }, [isValidating, mutate])
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   const hasLeftViewportRef = useRef(false)
@@ -146,7 +160,7 @@ function InfinitePostListInner({
         if (entry.isIntersecting) {
           if (hasLeftViewportRef.current) {
             hasLeftViewportRef.current = false
-            loadMore()
+            void loadMore()
           }
         } else {
           hasLeftViewportRef.current = true
@@ -207,7 +221,7 @@ function InfinitePostListInner({
       {error && (
         <div className="py-6 text-center text-sm text-danger">
           <p role="alert">{t.feed.failedToLoad}</p>
-          <button type="button" className="mt-2 text-brand-ink hover:underline" onClick={() => void mutate()} disabled={isValidating}>
+          <button type="button" className="mt-2 text-brand-ink hover:underline" onClick={retry} disabled={isValidating}>
             {t.common.retry}
           </button>
         </div>

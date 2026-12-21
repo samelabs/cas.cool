@@ -42,15 +42,27 @@ export async function verifyComposerCancel(page) {
   const dialog = await openComposer(page)
   const nativeModal = await dialog.evaluate((el) => el.matches(':modal'))
   await dialog.locator('textarea').fill('Temporary draft to discard')
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const casButton = dialog.getByRole('button', { name: 'Add CAS number', exact: true })
+  await casButton.click()
+  const casInput = dialog.getByPlaceholder('Enter CAS number (e.g. 64-17-5)')
+  await casInput.fill('64-17-5')
+  await casInput.press('Escape')
+  await casInput.waitFor({ state: 'detached' })
+  const nestedEscape = await dialog.isVisible() &&
+    await dialog.locator('textarea').inputValue() === 'Temporary draft to discard' &&
+    await casButton.evaluate(el => document.activeElement === el)
+  await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   const after = await scrollY(page)
   const focusRestored = await page.getByRole('button', { name: 'New post', exact: true })
     .evaluate((el) => document.activeElement === el)
   const reopened = await openComposer(page)
   const cleared = await reopened.locator('textarea').inputValue() === ''
+  await reopened.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await reopened.waitFor({ state: 'detached' })
+  const editor = await openComposer(page)
   // Keep the reopened editor for the actual publish phase.
-  return { editor: reopened, nativeModal, before, after, focusRestored, cleared, sameUrl: page.url() === url }
+  return { editor, nativeModal, nestedEscape, before, after, focusRestored, cleared, sameUrl: page.url() === url }
 }
 
 export async function publishFromComposer(page, editor, text) {

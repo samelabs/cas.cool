@@ -225,7 +225,7 @@ async function runEngine(engineName, engine) {
   const cancellation = await verifyComposerCancel(page)
   if (cancellation) {
     check('C0 composer is a native modal and Cancel preserves feed/focus',
-      cancellation.nativeModal && cancellation.sameUrl && cancellation.focusRestored &&
+      cancellation.nativeModal && cancellation.nestedEscape && cancellation.sameUrl && cancellation.focusRestored &&
       cancellation.cleared && cancellation.before > 0 && Math.abs(cancellation.after - cancellation.before) <= 120,
       `scroll=${cancellation.before}/${cancellation.after}`)
   }
