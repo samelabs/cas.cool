@@ -20,6 +20,10 @@ export default function SearchBox({ initialQuery = '' }: SearchBoxProps) {
   const urlQuery = (params.get('q') ?? initialQuery).trim()
   const [input, setInput] = useState({ query: urlQuery, value: urlQuery })
   const [loading, startTransition] = useTransition()
+  // A route change discards the old draft, including a Back to an older URL.
+  // Synchronize during rendering rather than after paint, so the displayed
+  // value is always the URL's search when navigating between results.
+  if (input.query !== urlQuery) setInput({ query: urlQuery, value: urlQuery })
   const q = input.query === urlQuery ? input.value : urlQuery
   const go = () => {
     const trimmed = q.trim()
