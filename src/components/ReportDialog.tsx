@@ -182,7 +182,7 @@ export function ReportProvider({ children }: { children: ReactNode }) {
   return (
     <ReportContext.Provider value={{ openReport }}>
       {children}
-      <ReportDialog target={target} open={open} onClose={close} />
+      {open && target && <ReportDialog key={target.type + target.targetId} target={target} open={open} onClose={close} />}
     </ReportContext.Provider>
   )
 }

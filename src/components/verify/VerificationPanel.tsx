@@ -43,6 +43,7 @@ export default function VerificationPanel({ variant = 'initial', existingSubmiss
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (uploadingFront || uploadingBack || submitting) return
     if (!idName.trim() || !idNumber.trim()) {
       showToast(t.verify.allFieldsRequired, 'error')
       return
@@ -130,9 +131,12 @@ export default function VerificationPanel({ variant = 'initial', existingSubmiss
             <label className={labelCls}>
               {t.verify.idFrontDoc} <span className="text-danger">*</span>
             </label>
-            <div
-              className="group relative h-44 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-line-strong bg-canvas transition-colors hover:border-brand"
-              onClick={() => !uploadingFront && frontInputRef.current?.click()}
+            <button
+              type="button"
+              aria-label={t.verify.uploadFrontSide}
+              disabled={uploadingFront}
+              className="group relative block w-full h-44 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-line-strong bg-canvas transition-colors hover:border-brand"
+              onClick={() => frontInputRef.current?.click()}
             >
               {idFrontImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -152,7 +156,7 @@ export default function VerificationPanel({ variant = 'initial', existingSubmiss
                   <span className="text-xs font-semibold text-white">{t.common.uploading}</span>
                 </div>
               )}
-            </div>
+            </button>
             <input
               ref={frontInputRef}
               type="file"
@@ -181,9 +185,12 @@ export default function VerificationPanel({ variant = 'initial', existingSubmiss
             <label className={labelCls}>
               {t.verify.idBackDoc} <span className="text-danger">*</span>
             </label>
-            <div
-              className="group relative h-44 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-line-strong bg-canvas transition-colors hover:border-brand"
-              onClick={() => !uploadingBack && backInputRef.current?.click()}
+            <button
+              type="button"
+              aria-label={t.verify.uploadBackSide}
+              disabled={uploadingBack}
+              className="group relative block w-full h-44 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-line-strong bg-canvas transition-colors hover:border-brand"
+              onClick={() => backInputRef.current?.click()}
             >
               {idBackImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -203,7 +210,7 @@ export default function VerificationPanel({ variant = 'initial', existingSubmiss
                   <span className="text-xs font-semibold text-white">{t.common.uploading}</span>
                 </div>
               )}
-            </div>
+            </button>
             <input
               ref={backInputRef}
               type="file"
@@ -239,7 +246,7 @@ export default function VerificationPanel({ variant = 'initial', existingSubmiss
           <Button
             type="submit"
             loading={submitting}
-            disabled={!idName.trim() || !idNumber.trim() || !idFrontImage || !idBackImage}
+            disabled={uploadingFront || uploadingBack || !idName.trim() || !idNumber.trim() || !idFrontImage || !idBackImage}
           >
             {t.verify.submitRequest}
           </Button>
