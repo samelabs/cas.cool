@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { cn } from '@/lib/cn'
 import { BellIcon, SearchIcon, HomeIcon, MailIcon, PlusIcon } from '@/components/icons'
 import { useBadges } from '@/components/BadgeProvider'
@@ -51,22 +51,52 @@ function useHideOnFeedScroll(enabled: boolean, routeKey: string) {
   return enabled && hidden
 }
 
-export function MobileNav({ timelinePosted }: { timelinePosted: React.RefObject<((post: SafePost) => void) | null> }) {
-  const pathname = usePathname()
+type ComposerProps = {
+  hidden: boolean
+  timelinePosted: React.RefObject<((post: SafePost) => void) | null>
+}
+
+/** Only the Explore FAB depends on a query. Keep the bottom navigation
+ * in the static shell, including on pages that never render a composer. */
+function ExploreComposer(props: ComposerProps) {
   const params = useSearchParams()
+  return params.get('q')?.trim() ? null : <MobileComposer {...props} pathname="/explore" />
+}
+
+export function MobileNav({ timelinePosted }: Pick<ComposerProps, 'timelinePosted'>) {
+  const pathname = usePathname()
+  const { notificationCount, messageCount } = useBadges()
+  const hidden = useHideOnFeedScroll(pathname === '/' || pathname === '/explore', pathname)
+  const isActive = (href: string) => href === '/' ? pathname === '/' : pathname.startsWith(href)
+
+  if (pathname === '/compose') return null
+  return (
+    <>
+      <nav aria-label={t.nav.mobileNavigation} inert={hidden} className={cn('mobile-bottom-nav glass-capsule md:hidden transition-[translate,opacity] duration-200 motion-reduce:transition-none',
+        hidden && 'translate-y-[calc(100%+2rem+env(safe-area-inset-bottom))] opacity-0 pointer-events-none')}>
+        <NavIcon href="/" label={t.nav.home} active={isActive('/')} Icon={HomeIcon} />
+        <NavIcon href="/explore" label={t.nav.explore} active={isActive('/explore') || isActive('/search')} Icon={SearchIcon} />
+        <NavIcon href="/notifications" label={t.nav.notifications} active={isActive('/notifications')} Icon={BellIcon} badge={notificationCount} />
+        <NavIcon href="/messages" label={t.nav.messages} active={isActive('/messages')} Icon={MailIcon} badge={messageCount} />
+      </nav>
+      {pathname === '/' && <MobileComposer hidden={hidden} timelinePosted={timelinePosted} pathname="/" />}
+      {pathname === '/explore' && (
+        <Suspense fallback={null}>
+          <ExploreComposer hidden={hidden} timelinePosted={timelinePosted} />
+        </Suspense>
+      )}
+    </>
+  )
+}
+
+function MobileComposer({ hidden, timelinePosted, pathname }: ComposerProps & { pathname: string }) {
   const router = useRouter()
   const me = useCurrentUser()
-  const { notificationCount, messageCount } = useBadges()
-  const routeKey = `${pathname}?${params.toString()}`
-  const browseFeed = pathname === '/' || pathname === '/explore'
-  const canComposeHere = pathname === '/' || (pathname === '/explore' && !params.get('q')?.trim())
-  const hidden = useHideOnFeedScroll(browseFeed, routeKey)
   const trigger = useRef<HTMLButtonElement>(null)
   const pendingPost = useRef<SafePost | null>(null)
   const dismissing = useRef(false)
   const overlayHistory = useSyncExternalStore(subscribeCompose, historyHasComposer, () => false)
-  const open = Boolean(overlayHistory && canComposeHere && me?.status === 'active')
-  const isActive = (href: string) => href === '/' ? pathname === '/' : pathname.startsWith(href)
+  const open = Boolean(overlayHistory && me?.status === 'active')
 
   const dismiss = useCallback(() => {
     if (!historyHasComposer() || dismissing.current) return
@@ -101,17 +131,9 @@ export function MobileNav({ timelinePosted }: { timelinePosted: React.RefObject<
     else router.push(postUrl(post))
   }, [open, pathname, router, timelinePosted])
 
-  if (pathname === '/compose') return null
   return (
     <>
-      <nav aria-label={t.nav.mobileNavigation} inert={hidden} className={cn('mobile-bottom-nav glass-capsule md:hidden transition-[translate,opacity] duration-200 motion-reduce:transition-none',
-        hidden && 'translate-y-[calc(100%+2rem+env(safe-area-inset-bottom))] opacity-0 pointer-events-none')}>
-        <NavIcon href="/" label={t.nav.home} active={isActive('/')} Icon={HomeIcon} />
-        <NavIcon href="/explore" label={t.nav.explore} active={isActive('/explore') || isActive('/search')} Icon={SearchIcon} />
-        <NavIcon href="/notifications" label={t.nav.notifications} active={isActive('/notifications')} Icon={BellIcon} badge={notificationCount} />
-        <NavIcon href="/messages" label={t.nav.messages} active={isActive('/messages')} Icon={MailIcon} badge={messageCount} />
-      </nav>
-      {canComposeHere && (!me || me.status === 'active') && (
+      {(!me || me.status === 'active') && (
         <button type="button" ref={trigger} aria-label={t.nav.newPost} aria-haspopup={me ? 'dialog' : undefined} onClick={show}
           className={cn('fixed right-4 z-[var(--z-nav)] grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-lg shadow-brand/30 transition-[bottom] duration-200 motion-reduce:transition-none md:hidden',
             hidden ? 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]' : 'bottom-[calc(env(safe-area-inset-bottom)+5.75rem)]')}>
