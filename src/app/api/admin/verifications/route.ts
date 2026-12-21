@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
         select: { id: true, username: true, displayName: true, avatar: true, email: true, verificationStatus: true },
       },
     },
-    orderBy: { submittedAt: 'desc' },
+    orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
     take: take + 1,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   })

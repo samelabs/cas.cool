@@ -1,16 +1,19 @@
 'use client'
 
-import { useState, useEffect, useTransition } from 'react'
+import { useState } from 'react'
+import useSWR from 'swr'
+import { ListPager } from '@/components/ui/ListPager'
 import { t } from '@/lib/i18n'
 import Link from 'next/link'
 import { Avatar } from '@/components/ui/Avatar'
 import { useToast } from '@/components/ui/Toast'
-import { get, post, patch } from '@/lib/api-client'
+import { swrFetcher, post, patch } from '@/lib/api-client'
 
-function usersUrl(q: string, status: string): string {
+function usersUrl(q: string, status: string, page: number): string {
   const p = new URLSearchParams()
   if (q) p.set('q', q)
   if (status) p.set('status', status)
+  p.set('page', String(page))
   return `/api/admin/users?${p.toString()}`
 }
 
@@ -41,33 +44,20 @@ const STATUS_LABELS: Record<string, string> = {
 
 export default function AdminUsersPage() {
   const { showToast } = useToast()
-  const [users, setUsers] = useState<AdminUser[]>([])
+  const [page, setPage] = useState(1)
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [acting, setActing] = useState<string | null>(null)
 
-  const [loading, startTransition] = useTransition()
-
-  // Only fetch when there is an explicit search query or status filter.
-  // On initial mount (both empty) the list stays blank — no full-table scan.
-  useEffect(() => {
-    if (!searchQuery && !statusFilter) return
-    startTransition(async () => {
-      try {
-        const result = await get<{ users: AdminUser[] }>(
-          usersUrl(searchQuery, statusFilter),
-        )
-        if (!result.ok) throw new Error(result.error ?? undefined)
-        setUsers(result.data!.users)
-      } catch {
-        showToast(t.admin.usersLoadFailed, 'error')
-      }
-    })
-  }, [searchQuery, statusFilter, showToast, startTransition])
+  const query = searchQuery || statusFilter ? usersUrl(searchQuery, statusFilter, page) : null
+  const { data, error, isLoading: loading, mutate } = useSWR<{ users: AdminUser[]; total: number; pageSize: number }>(query, swrFetcher)
+  const users = data?.users ?? []
+  const hasNext = !!data && page * data.pageSize < data.total
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
+    setPage(1)
     setSearchQuery(searchInput.trim())
   }
 
@@ -79,17 +69,7 @@ export default function AdminUsersPage() {
         throw new Error(result.error || t.errors.failed)
       }
       showToast(t.admin.statusChangedTo(STATUS_LABELS[newStatus] ?? newStatus), 'success')
-      startTransition(async () => {
-        try {
-          const result = await get<{ users: AdminUser[] }>(
-            usersUrl(searchQuery, statusFilter),
-          )
-          if (!result.ok) throw new Error(result.error ?? undefined)
-          setUsers(result.data!.users)
-        } catch {
-          showToast(t.admin.usersLoadFailed, 'error')
-        }
-      })
+      void mutate()
     } catch (err) {
       showToast(err instanceof Error ? err.message : t.errors.failed, 'error')
     } finally {
@@ -107,17 +87,7 @@ export default function AdminUsersPage() {
         throw new Error(result.error || t.errors.failed)
       }
       showToast(currentlyVerified ? t.admin.verificationRevoked : t.admin.userVerified, 'success')
-      startTransition(async () => {
-        try {
-          const result = await get<{ users: AdminUser[] }>(
-            usersUrl(searchQuery, statusFilter),
-          )
-          if (!result.ok) throw new Error(result.error ?? undefined)
-          setUsers(result.data!.users)
-        } catch {
-          showToast(t.admin.usersLoadFailed, 'error')
-        }
-      })
+      void mutate()
     } catch (err) {
       showToast(err instanceof Error ? err.message : t.errors.failed, 'error')
     } finally {
@@ -147,7 +117,7 @@ export default function AdminUsersPage() {
           {filters.map((f) => (
             <button
               key={f.id}
-              onClick={() => setStatusFilter(f.id)}
+              onClick={() => { setPage(1); setStatusFilter(f.id) }}
               className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold transition-colors ${
                 statusFilter === f.id
                   ? 'bg-brand text-white'
@@ -163,6 +133,8 @@ export default function AdminUsersPage() {
       {/* User list */}
       {loading ? (
         <p className="py-8 text-center text-ink-muted">{t.common.loadingEllipsis}</p>
+      ) : error ? (
+        <div role="alert" className="py-8 text-center text-ink-muted">{t.admin.usersLoadFailed} <button type="button" className="text-brand" onClick={() => void mutate()}>{t.common.retry}</button></div>
       ) : users.length === 0 ? (
         <p className="py-8 text-center text-ink-muted">
           {searchQuery || statusFilter  ? t.admin.noUsersFound : t.admin.searchHint }
@@ -226,6 +198,7 @@ export default function AdminUsersPage() {
           ))}
         </div>
       )}
+      <ListPager previous={page > 1 ? () => setPage(page - 1) : undefined} next={hasNext ? () => setPage(page + 1) : undefined} disabled={loading || !!acting} />
     </div>
   )
 }

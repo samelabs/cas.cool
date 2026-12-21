@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
         role: true, verificationStatus: true, status: true, createdAt: true,
         postCount: true, followerCount: true, followingCount: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),

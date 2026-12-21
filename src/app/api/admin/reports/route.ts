@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
 
   const sp = request.nextUrl.searchParams
   const filterStatus = sp.get('status') || 'PENDING'
+  const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1)
 
   const [reports, pendingCount] = await Promise.all([
     prisma.report.findMany({
@@ -35,11 +36,12 @@ export async function GET(request: NextRequest) {
         },
         handledByUser: { select: userSelect },
       },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * 50,
+      take: 51,
     }),
     prisma.report.count({ where: { status: 'PENDING' } }),
   ])
 
-  return Response.json({ reports, pendingCount })
+  return Response.json({ reports: reports.slice(0, 50), pendingCount, hasNext: reports.length > 50 })
 }

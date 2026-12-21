@@ -1,6 +1,8 @@
 'use client'
 
-import { useState, useEffect, useTransition } from 'react'
+import { useState } from 'react'
+import useSWR from 'swr'
+import { ListPager } from '@/components/ui/ListPager'
 import { t } from '@/lib/i18n'
 import Link from 'next/link'
 import { Avatar } from '@/components/ui/Avatar'
@@ -8,10 +10,10 @@ import { useToast } from '@/components/ui/Toast'
 import { VerifiedBadge } from '@/components/icons'
 import { cn } from '@/lib/cn'
 import { timeAgo } from '@/lib/utils'
-import { get, post } from '@/lib/api-client'
+import { swrFetcher, post } from '@/lib/api-client'
 
-function reportsUrl(status: string): string {
-  return `/api/admin/reports?status=${encodeURIComponent(status)}`
+function reportsUrl(status: string, page: number): string {
+  return `/api/admin/reports?status=${encodeURIComponent(status)}&page=${page}`
 }
 
 interface AdminReport {
@@ -71,33 +73,12 @@ const REASON_LABELS: Record<string, string> = {
 
 export default function AdminReportsPage() {
   const { showToast } = useToast()
-  const [reports, setReports] = useState<AdminReport[]>([])
-  const [pendingCount, setPendingCount] = useState(0)
+  const [page, setPage] = useState(1)
   const [acting, setActing] = useState<string | null>(null)
   const [filter, setFilter] = useState<'PENDING' | 'RESOLVED' | 'DISMISSED' | 'all'>('PENDING')
-  const [initialLoaded, setInitialLoaded] = useState(false)
-
-  // useTransition manages the loading spinner for filter-change refetches.
-  // initialLoaded gates the empty-list message vs. spinner on first load.
-  const [, startTransition] = useTransition()
-  const loading = !initialLoaded
-
-  useEffect(() => {
-    startTransition(async () => {
-      try {
-        const result = await get<{ reports: AdminReport[]; pendingCount: number }>(
-          reportsUrl(filter),
-        )
-        if (!result.ok) throw new Error(result.error ?? undefined)
-        setReports(result.data!.reports)
-        setPendingCount(result.data!.pendingCount)
-      } catch {
-        showToast(t.admin.loadingFailed, 'error')
-      } finally {
-        setInitialLoaded(true)
-      }
-    })
-  }, [filter, showToast, startTransition])
+  const { data, error, isLoading: loading, mutate } = useSWR<{ reports: AdminReport[]; pendingCount: number; hasNext: boolean }>(reportsUrl(filter, page), swrFetcher)
+  const reports = data?.reports ?? []
+  const pendingCount = data?.pendingCount ?? 0
 
   const resolve = async (id: string, action: string) => {
     setActing(id)
@@ -106,18 +87,7 @@ export default function AdminReportsPage() {
       if (!result.ok) throw new Error(result.error ?? undefined)
       showToast(t.admin.resolvedToast, 'success')
       // Refetch without loading state (avoid list flicker)
-      startTransition(async () => {
-        try {
-          const result = await get<{ reports: AdminReport[]; pendingCount: number }>(
-            reportsUrl(filter),
-          )
-          if (!result.ok) throw new Error(result.error ?? undefined)
-          setReports(result.data!.reports)
-          setPendingCount(result.data!.pendingCount)
-        } catch {
-          showToast(t.admin.loadingFailed, 'error')
-        }
-      })
+      void mutate()
     } catch {
       showToast(t.admin.resolveFailed, 'error')
     } finally {
@@ -131,18 +101,7 @@ export default function AdminReportsPage() {
       const result = await post(`/api/admin/reports/${id}/dismiss`)
       if (!result.ok) throw new Error(result.error ?? undefined)
       showToast(t.admin.dismissedToast, 'success')
-      startTransition(async () => {
-        try {
-          const result = await get<{ reports: AdminReport[]; pendingCount: number }>(
-            reportsUrl(filter),
-          )
-          if (!result.ok) throw new Error(result.error ?? undefined)
-          setReports(result.data!.reports)
-          setPendingCount(result.data!.pendingCount)
-        } catch {
-          showToast(t.admin.loadingFailed, 'error')
-        }
-      })
+      void mutate()
     } catch {
       showToast(t.admin.dismissFailed, 'error')
     } finally {
@@ -164,7 +123,7 @@ export default function AdminReportsPage() {
         {filters.map((f) => (
           <button
             key={f.id}
-            onClick={() => setFilter(f.id)}
+            onClick={() => { setPage(1); setFilter(f.id) }}
             className={cn(
               'shrink-0 rounded-full px-3 py-1 text-sm font-semibold transition-colors',
               filter === f.id ? 'bg-brand text-white' : 'bg-surface-hover text-ink-muted hover:text-ink',
@@ -182,6 +141,8 @@ export default function AdminReportsPage() {
 
       {loading ? (
         <p className="py-8 text-center text-ink-muted">{t.common.loadingEllipsis}</p>
+      ) : error ? (
+        <div role="alert" className="py-8 text-center text-ink-muted">{t.admin.loadingFailed} <button type="button" className="text-brand" onClick={() => void mutate()}>{t.common.retry}</button></div>
       ) : reports.length === 0 ? (
         <p className="py-8 text-center text-ink-muted">{t.admin.noReports}</p>
       ) : (
@@ -335,6 +296,7 @@ export default function AdminReportsPage() {
           })}
         </div>
       )}
+      <ListPager previous={page > 1 ? () => setPage(page - 1) : undefined} next={data?.hasNext ? () => setPage(page + 1) : undefined} disabled={loading || !!acting} />
     </div>
   )
 }
