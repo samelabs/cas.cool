@@ -2,6 +2,8 @@ import Link from 'next/link'
 import { SearchIcon, TrendingIcon } from '@/components/icons'
 import { t } from '@/lib/i18n'
 import { VERSION } from '@/lib/version'
+import { getCurrentUser } from '@/lib/auth'
+import { canSearch } from '@/lib/permissions'
 import { getSiteConfig } from '@/lib/site'
 
 export interface TrendingChemical {
@@ -37,11 +39,11 @@ function TrendingRow({ rank, item }: { rank: number; item: TrendingChemical }) {
 }
 
 export async function RightPanel({ trending = [] }: RightPanelProps) {
-  const site = await getSiteConfig()
+  const [site, me] = await Promise.all([getSiteConfig(), getCurrentUser()])
   return (
     <div className="flex h-full w-full flex-col gap-4 px-4 py-2">
       {/* Search */}
-      <form action="/explore" method="get" className="sticky top-0 z-10 bg-surface/80 py-2 backdrop-blur">
+      {canSearch(me) ? <form action="/explore" method="get" className="sticky top-0 z-10 bg-surface/80 py-2 backdrop-blur">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-faint" />
           <input
@@ -52,7 +54,11 @@ export async function RightPanel({ trending = [] }: RightPanelProps) {
             className="w-full rounded-full border border-transparent bg-surface-hover py-2.5 pl-12 pr-4 text-base text-ink placeholder:text-ink-faint focus:border-brand focus:bg-surface focus:outline-none transition-colors"
           />
         </div>
-      </form>
+      </form> : (
+        <Link href={me ? "/verify" : "/login?next=%2Fexplore"} className="px-4 py-3 text-sm text-brand-ink hover:underline">
+          {me ? t.explore.verifyToSearch : t.explore.signInToSearch}
+        </Link>
+      )}
 
       {/* Trending */}
       <section className="overflow-hidden rounded-2xl bg-surface-hover/50">

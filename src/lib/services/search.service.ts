@@ -106,6 +106,7 @@ async function searchPostsPage(
     SELECT p.id, p."createdAt"
     FROM "Post" p
     WHERE p."parentId" IS NULL
+      AND p."deletedAt" IS NULL
       AND p.content ILIKE $1
       ${bigramPredicate}
       ${cursorPredicate}
@@ -120,6 +121,7 @@ async function searchPostsPage(
       JOIN "_ChemicalToPost" cp ON cp."B" = p.id
       JOIN "Chemical" c ON c.id = cp."A"
       WHERE p."parentId" IS NULL
+        AND p."deletedAt" IS NULL
         AND c."casNumber" ILIKE $1
         ${cursorPredicate}
       ORDER BY p."createdAt" DESC, p.id DESC
@@ -164,13 +166,10 @@ async function searchPostsPage(
  */
 export async function getSearchSuggestions(
   query: string,
-): Promise<{ users: SafeUser[]; chemicals: Array<{ casNumber: string; name: string | null; postCount: number }> }> {
+  currentUserId?: string | null,
+): Promise<{ users: SafeUser[]; followingIds: string[]; chemicals: Array<{ casNumber: string; name: string | null; postCount: number }> }> {
   const q = query.trim()
-  if (q.length < 3 || !/[a-z]/i.test(q)) {
-    return { users: [], chemicals: [] }
-  }
-
-  const isCasLike = /[\d-]/.test(q) && q.replace(/[^0-9-]/g, '').length >= 3
+  if (q.length < 2) return { users: [], followingIds: [], chemicals: [] }
 
   const [users, chemicals] = await Promise.all([
     prisma.user.findMany({
@@ -181,26 +180,18 @@ export async function getSearchSuggestions(
         ],
       },
       select: userSelect,
-      orderBy: { followerCount: 'desc' },
+      orderBy: [{ followerCount: 'desc' }, { id: 'asc' }],
       take: 5,
-    }).then(serializeUsers).catch(() => []),
-    isCasLike
-      ? prisma.chemical.findMany({
-          where: {
-            postCount: { gt: 0 },
-            OR: [
-              { name: { contains: q, mode: 'insensitive' } },
-              { casNumber: { contains: q } },
-            ],
-          },
-          select: { casNumber: true, name: true, postCount: true },
-          orderBy: { postCount: 'desc' },
-          take: 5,
-        }).catch(() => [])
-      : Promise.resolve([]),
+    }).then(serializeUsers),
+    getMatchingChemicals(q),
   ])
-
-  return { users, chemicals }
+  const relations = currentUserId && users.length > 0
+    ? await prisma.follow.findMany({
+        where: { followerId: currentUserId, followingId: { in: users.map(u => u.id) } },
+        select: { followingId: true },
+      })
+    : []
+  return { users, followingIds: relations.map(r => r.followingId), chemicals }
 }
 
 /**
@@ -225,5 +216,5 @@ export async function getMatchingChemicals(
     select: { casNumber: true, name: true, postCount: true },
     orderBy: { postCount: 'desc' },
     take: limit,
-  }).catch(() => [])
+  })
 }

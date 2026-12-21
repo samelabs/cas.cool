@@ -11,7 +11,6 @@ import { getTrendingChemicals } from '@/lib/services/user.service'
 import {
   searchPostsFirstPage,
   getSearchSuggestions,
-  getMatchingChemicals,
 } from '@/lib/services/search.service'
 import { getTimelinePage } from '@/lib/services/post.service'
 import { getSiteConfig } from '@/lib/site'
@@ -41,39 +40,37 @@ export default async function ExplorePage({
   const searchAllowed = canSearch(me)
   const searching = searchAllowed && q.length > 0
 
-  // Trending sidebar — always fetched (shown in browse mode).
-  const trendingCas = await getTrendingChemicals(8)
+  // Trending discovery only needs a query in browse mode.
+  const trendingCas = searching ? [] : await getTrendingChemicals(8)
 
   let initialPosts: SafePost[] = []
   let nextCursor: string | null = null
   let basePath: string
   let users: SafeUser[] = []
+  let followingIds = new Set<string>()
   let matchedChemicals: { casNumber: string; name: string | null; postCount: number }[] = []
 
   if (searching) {
-    // Search: SSR query for first page + entry-point suggestions (chemicals,
-    // CAS number (when query is CAS-like). Chemical name is NOT searched
-    // because it's system-maintained and currently empty — CAS number
-    // matching is sufficient for chemical lookups.
-    const [postsResult, suggestionsResult, chemicalsResult] = await Promise.all([
-      searchPostsFirstPage(q, me?.id),
-      getSearchSuggestions(q),
-      getMatchingChemicals(q, 5),
+    // Search: SSR first page + people and matching CAS/name entry points.
+    const [postsResult, suggestionsResult] = await Promise.all([
+      searchPostsFirstPage(q, me?.id, 10),
+      getSearchSuggestions(q, me?.id),
     ])
 
     initialPosts = postsResult.posts
     nextCursor = postsResult.nextCursor
     users = suggestionsResult.users
-    matchedChemicals = chemicalsResult
-    basePath = `/api/search?q=${encodeURIComponent(q)}`
+    matchedChemicals = suggestionsResult.chemicals
+    followingIds = new Set(suggestionsResult.followingIds)
+    basePath = `/api/search?q=${encodeURIComponent(q)}&take=10`
   } else {
     // Browse: SSR-seed with engagement-ranked recommended feed (first page).
     // Explore is the discovery page — surfaces high-engagement content
     // that users might not see in the chronological home timeline.
-    const result = await getTimelinePage({ tab: 'foryou', userId: me?.id })
+    const result = await getTimelinePage({ tab: 'foryou', userId: me?.id, take: 10 })
     initialPosts = result.posts
     nextCursor = result.nextCursor
-    basePath = '/api/posts?tab=foryou'
+    basePath = '/api/posts?tab=foryou&take=10'
   }
 
   return (
@@ -83,6 +80,13 @@ export default async function ExplorePage({
           <div className="border-b border-line p-3">
             <SearchBox initialQuery={q} />
           </div>
+        )}
+        {!searchAllowed && (
+          <p className="border-b border-line px-4 py-3 text-sm text-ink-muted">
+            <Link href={me ? '/verify' : '/login?next=%2Fexplore'} className="text-brand-ink hover:underline">
+              {me ? t.explore.verifyToSearch : t.explore.signInToSearch}
+            </Link>
+          </p>
         )}
       </PageHeader>
 
@@ -148,7 +152,7 @@ export default async function ExplorePage({
             {t.explore.people}
           </h2>
           {users.map((u) => (
-            <ProfileCard key={u.id} user={u} />
+            <ProfileCard key={u.id} user={u} initialFollowing={followingIds.has(u.id)} />
           ))}
         </section>
       )}
@@ -157,7 +161,8 @@ export default async function ExplorePage({
         basePath={basePath}
         initialPosts={initialPosts}
         initialNextCursor={nextCursor}
-        emptyMessage={searching ? t.explore.noResults(q) : t.explore.noPosts}
+        emptyMessage={searching && !users.length && !matchedChemicals.length ? t.explore.noResults(q) : t.explore.noPosts}
+        hideEmpty={searching && (users.length > 0 || matchedChemicals.length > 0)}
       />
     </>
   )

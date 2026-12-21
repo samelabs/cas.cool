@@ -68,6 +68,11 @@ export async function GET(request: NextRequest) {
   const bookmarkedBy = sp.get('bookmarkedBy') ?? undefined
   const since = sp.get('since') ?? undefined
   const cas = sp.get('cas') ?? undefined
+  const casDiscussion = sp.get('casDiscussion') === '1'
+  if (sp.has('casDiscussion') && (!casDiscussion || !cas || tab !== 'latest' ||
+      ['scope', 'author', 'repliesOf', 'conversationOf', 'ancestorsOf', 'likedBy', 'bookmarkedBy', 'since'].some(k => sp.has(k)))) {
+    return jsonError(400, 'bad_request', 'CAS discussion requires an otherwise unfiltered Latest CAS list.')
+  }
 
   // The chemical predicate is defined for chronological Latest selection.
   // Reject combinations the service cannot apply instead of silently
@@ -139,6 +144,7 @@ export async function GET(request: NextRequest) {
       take,
       userId: identity.user?.id ?? null,
       cas,
+      casDiscussion,
       author: sp.get('author') ?? undefined,
       scope,
       likedBy,

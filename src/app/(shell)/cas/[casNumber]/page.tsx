@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { t } from '@/lib/i18n'
 import { notFound } from 'next/navigation'
 import { getCurrentUser } from '@/lib/auth'
@@ -14,6 +15,15 @@ import type { Metadata } from 'next'
 import { getSiteConfig } from '@/lib/site'
 const CAS_VALIDATE = /^\d{2,7}-\d{2}-\d$/
 
+// React request-local cache shares the same public identity read between SSR and metadata.
+const getChemical = cache((casNumber: string) => prisma.chemical.findUnique({
+  where: { casNumber },
+  select: {
+    name: true, smiles: true, banned: true, postCount: true,
+    hcid: true, molecularFormula: true, averageMass: true,
+  },
+}))
+
 export async function generateMetadata({
   params,
 }: {
@@ -23,10 +33,7 @@ export async function generateMetadata({
   const decoded = decodeURIComponent(casNumber)
   if (!CAS_VALIDATE.test(decoded)) return { title: t.seo.casInvalid }
 
-  const chemical = await prisma.chemical.findUnique({
-    where: { casNumber: decoded },
-    select: { name: true, postCount: true, molecularFormula: true, averageMass: true },
-  })
+  const chemical = await getChemical(decoded)
 
   const primaryName = chemical?.name?.split(';')[0]?.split(' · ')[0]?.trim() || null
   const site = await getSiteConfig()
@@ -77,14 +84,8 @@ export default async function CASPage({
   // fields) has no service equivalent — kept as direct prisma. The feed is
   // served by the service.
   const [chemical, result] = await Promise.all([
-    prisma.chemical.findUnique({
-      where: { casNumber: decoded },
-      select: {
-        name: true, smiles: true, banned: true, postCount: true,
-        hcid: true, molecularFormula: true, averageMass: true,
-      },
-    }),
-    getTimelinePage({ tab: 'latest', cas: decoded, userId: me?.id }),
+    getChemical(decoded),
+    getTimelinePage({ tab: 'latest', cas: decoded, casDiscussion: true, userId: me?.id, take: 10 }),
   ])
   const initialPosts = result.posts
   const totalPosts = chemical?.postCount ?? 0
@@ -171,7 +172,7 @@ export default async function CASPage({
 
       {/* Posts */}
       <InfinitePostList
-        basePath={`/api/posts?tab=latest&cas=${encodeURIComponent(decoded)}`}
+        basePath={`/api/posts?tab=latest&cas=${encodeURIComponent(decoded)}&casDiscussion=1&take=10`}
         initialPosts={initialPosts}
         initialNextCursor={result.nextCursor}
         emptyMessage={t.explore.noPosts}

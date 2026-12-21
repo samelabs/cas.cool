@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useTransition } from 'react'
 import { SearchIcon } from '@/components/icons'
 import { t } from '@/lib/i18n'
 
@@ -17,37 +17,17 @@ export interface SearchBoxProps {
 export default function SearchBox({ initialQuery = '' }: SearchBoxProps) {
   const router = useRouter()
   const params = useSearchParams()
-  const [q, setQ] = useState(initialQuery || params.get('q') || '')
-  const [loading, setLoading] = useState(false)
-  // Track the navigation so we can clear the spinner when it completes.
-  const navRef = useRef(false)
-
+  const urlQuery = (params.get('q') ?? initialQuery).trim()
+  const [input, setInput] = useState({ query: urlQuery, value: urlQuery })
+  const [loading, startTransition] = useTransition()
+  const q = input.query === urlQuery ? input.value : urlQuery
   const go = () => {
     const trimmed = q.trim()
+    setInput({ query: urlQuery, value: trimmed })
+    if (trimmed === urlQuery.trim()) return
     const url = trimmed ? `/explore?q=${encodeURIComponent(trimmed)}` : '/explore'
-    setLoading(true)
-    navRef.current = true
-    router.push(url)
+    startTransition(() => router.push(url))
   }
-
-  // Clear the spinner when the URL changes (search resolved) or when the
-  // component re-syncs from server (initialQuery updated by the page).
-  // Safety: 5s timeout in case the navigation callback never fires.
-  useEffect(() => {
-    if (!navRef.current) return
-    // Clear on next tick — params has updated by now.
-    const clear = () => {
-      navRef.current = false
-      setLoading(false)
-    }
-    clear()
-    // Fallback: force-clear after 5s so navigation failures don't leave a stuck spinner.
-    const timer = setTimeout(() => {
-      navRef.current = false
-      setLoading(false)
-    }, 5000)
-    return () => clearTimeout(timer)
-  }, [params])
 
   return (
     <form
@@ -63,8 +43,9 @@ export default function SearchBox({ initialQuery = '' }: SearchBoxProps) {
       <input
         type="text"
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => setInput({ query: urlQuery, value: e.target.value })}
         placeholder={t.explore.searchPlaceholder}
+        aria-label={t.common.search}
         className="w-full rounded-full bg-surface border border-transparent focus:border-brand/60 focus:bg-canvas focus:ring-1 focus:ring-brand/40 outline-none py-2.5 pl-12 pr-12 text-base text-ink placeholder:text-ink-faint transition-colors"
       />
       {/* Submit button / spinner */}

@@ -286,6 +286,8 @@ export const en = {
     people: 'People',
     searchPlaceholder: 'Search posts, CAS numbers, chemicals…',
     sidebarSearchPlaceholder: 'Search chemicals, CAS, people',
+    signInToSearch: 'Sign in to search',
+    verifyToSearch: 'Verify your account to search',
     noResults: (q: string) => `No results for "${q}"`,
     noPosts: 'No posts yet',
   },
