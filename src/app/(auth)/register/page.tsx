@@ -2,9 +2,9 @@
 
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { t } from '@/lib/i18n'
-import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { authReturnPath, authSwitchHref } from '@/lib/auth-return'
+import { useRouter } from 'next/navigation'
+import { authReturnPath } from '@/lib/auth-return'
+import { AuthSwitchLink } from '@/components/AuthSwitchLink'
 import { Button } from '@/components/ui/Button'
 import { useAuth, useSite } from '@/components/Providers'
 import { useToast } from '@/components/ui/Toast'
@@ -17,7 +17,6 @@ type CheckState = 'idle' | 'checking' | 'taken' | 'free'
 export default function RegisterPage() {
   const site = useSite()
   const router = useRouter()
-  const next = authReturnPath(useSearchParams().get('next'))
   const { login: setAuthUser } = useAuth()
   const { showToast } = useToast()
 
@@ -86,6 +85,7 @@ export default function RegisterPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    const next = authReturnPath(new URLSearchParams(window.location.search).get('next'))
     setError('')
 
     if (username.length < 3) return setError(t.auth.errUsernameShort)
@@ -235,9 +235,9 @@ export default function RegisterPage() {
 
         <p className="text-center text-sm text-ink-faint">
           {t.auth.alreadyHaveAccount}{' '}
-          <Link href={authSwitchHref('/login', next)} className="font-semibold text-brand hover:underline">
+          <AuthSwitchLink path="/login">
             {t.auth.signIn}
-          </Link>
+          </AuthSwitchLink>
         </p>
       </form>
     </div>
