@@ -159,9 +159,20 @@ describe('browse-state rules: identity-owned cache, overlays, scroll lifecycle',
   it('the remembered scroll position is consumed before the first save overwrites it', () => {
     const src = read('src/components/posts/BrowseStateProvider.tsx')
     const takeAt = src.indexOf('store.take(key)')
-    const firstSaveAt = src.indexOf('store.save(key, getScrollY())')
+    const firstSaveAt = src.indexOf('store.save(')
     expect(takeAt, 'take must exist').toBeGreaterThan(-1)
     expect(firstSaveAt, 'save must exist and come after the take').toBeGreaterThan(takeAt)
+    expect(src.slice(firstSaveAt), 'save must use the captured position').toMatch(/^store\.save\(key, lastY\)/)
+    expect(src, 'scroll sampling must reject events from the destination route').toMatch(
+      /if \(window\.location\.pathname \+ window\.location\.search !== routeHref\) return\s+lastY = getScrollY\(\)/,
+    )
+    const cleanupAt = src.indexOf('return () => {', firstSaveAt)
+    const closeAt = src.indexOf('store.close(key)', cleanupAt)
+    expect(cleanupAt, 'scroll lifecycle cleanup must exist').toBeGreaterThan(firstSaveAt)
+    expect(closeAt, 'cleanup must close the list').toBeGreaterThan(cleanupAt)
+    const cleanup = src.slice(cleanupAt, closeAt)
+    expect(cleanup, 'cleanup flushes the last sample from the original route').toContain('store.save(key, lastY)')
+    expect(cleanup, 'cleanup must not read the destination scroll position').not.toContain('getScrollY(')
   })
 })
 
