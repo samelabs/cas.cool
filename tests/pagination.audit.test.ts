@@ -72,6 +72,7 @@ describe('pagination query boundaries', () => {
     expect(old.posts).toEqual([])
     const first = await productPosts.getTimelinePage({ tab: 'latest', cas: '67-56-1', casDiscussion: true, take: 1 })
     expect(first.posts.map(p => p.id)).toEqual(['pid_20'])
+    expect(first.posts[0].replyToUsername).toBe('pagination_author')
     const second = await productPosts.getTimelinePage({ tab: 'latest', cas: '67-56-1', casDiscussion: true, take: 1, cursor: first.nextCursor! })
     expect(second.posts.map(p => p.id)).toEqual(['pid_21'])
     const generic = await productPosts.getTimelinePage({ tab: 'latest' })

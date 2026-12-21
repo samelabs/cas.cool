@@ -58,6 +58,8 @@ export interface FeedFilter {
   excludeIds?: string[]
   /** `'root'` = top-level posts only; `'reply'` = any reply. */
   parentId?: 'root' | 'reply'
+  /** Show parent author on explicitly mixed root/reply discussion lists. */
+  includeReplyContext?: boolean
   /** Only posts with at least one image (profile Media tab). */
   hasImages?: boolean
   /** Posts bookmarked by this user (Bookmarks page). */
@@ -275,7 +277,7 @@ async function chronologicalPage(
   // include the parent post's author username so PostCard can show
   // "Replying to @xxx".
   const include =
-    filter.parentId === 'reply' || filter.conversationOf
+    filter.parentId === 'reply' || filter.conversationOf || filter.includeReplyContext
       ? { ...postInclude(userId), parent: { select: { author: { select: { username: true } } } } }
       : postInclude(userId)
 

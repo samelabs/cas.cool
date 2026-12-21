@@ -150,7 +150,7 @@ export async function getTimelinePage(params: TimelineQuery): Promise<FeedPage> 
       cursor, take, userId: user,
     })
   } else if (tab === 'latest') {
-    const filter: FeedFilter = params.includeReplies && params.postWhere ? {} : { parentId: 'root' }
+    const filter: FeedFilter = params.includeReplies && params.postWhere ? { includeReplyContext: true } : { parentId: 'root' }
     if (params.repliesOf) {
       delete filter.parentId
       filter.childOf = params.repliesOf
