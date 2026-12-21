@@ -31,6 +31,7 @@ export function ApiKeysClient({
   const site = useSite()
   const [keys, setKeys] = useState<ApiKey[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
   const [newKey, setNewKey] = useState<CreatedKey | null>(null)
@@ -58,11 +59,14 @@ export function ApiKeysClient({
   )
 
   const refreshData = useCallback(async () => {
+    setLoading(true)
+    setLoadError(false)
     try {
       const [keyResult, capResult] = await Promise.all([
         get<{ keys: ApiKey[] }>('/api/account/api-keys'),
         get<{ accountQualifications?: { canProgrammaticWrite?: boolean } }>('/api/account/capabilities'),
       ])
+      if (!keyResult.ok || !keyResult.data) throw new Error()
       if (keyResult.ok && keyResult.data) {
         setKeys(keyResult.data.keys as ApiKey[])
       }
@@ -70,7 +74,7 @@ export function ApiKeysClient({
         setCanProgrammaticWrite(Boolean(capResult.data.accountQualifications.canProgrammaticWrite))
       }
     } catch {
-      // silent
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
@@ -85,6 +89,7 @@ export function ApiKeysClient({
           get<{ accountQualifications?: { canProgrammaticWrite?: boolean } }>('/api/account/capabilities'),
         ])
         if (!ignore) {
+          if (!keyResult.ok || !keyResult.data) throw new Error()
           if (keyResult.ok && keyResult.data) {
             setKeys(keyResult.data.keys as ApiKey[])
           }
@@ -93,7 +98,7 @@ export function ApiKeysClient({
           }
         }
       } catch {
-        // silent
+        if (!ignore) setLoadError(true)
       } finally {
         if (!ignore) setLoading(false)
       }
@@ -350,6 +355,8 @@ export function ApiKeysClient({
       <h3 className="mb-3 text-sm font-semibold text-ink">{t.api.title}</h3>
       {loading ? (
         <p className="text-sm text-ink-muted">...</p>
+      ) : loadError ? (
+        <div role="alert" className="text-sm text-ink-muted">{t.errors.failed} <button type="button" className="text-brand" onClick={() => void refreshData()}>{t.common.retry}</button></div>
       ) : keys.length === 0 ? (
         <p className="text-sm text-ink-muted">{t.api.noKeys}</p>
       ) : (

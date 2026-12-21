@@ -124,6 +124,7 @@ export function ChemicalHero({
             {shownAliases.map((n) => (
               <Link
                 key={n}
+                prefetch={false}
                 href={`/explore?q=${encodeURIComponent(n)}`}
                 className="max-w-full truncate rounded-full bg-surface px-3 py-1 text-xs text-ink-muted ring-1 ring-line transition-colors hover:text-brand hover:ring-brand/30"
               >

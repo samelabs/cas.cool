@@ -13,9 +13,22 @@ export function formatNumber(n: number): string {
   return n.toString()
 }
 
-export function timeAgo(date: Date | string): string {
+// Reuse the two fixed server-process formats for archived feed cards. This
+// caches formatter objects only (never dates, post data or viewer state).
+// In a live browser retain native local-zone formatting, including OS changes.
+const cardDay = { month: 'short', day: 'numeric' } as const
+const cardDayYear = { ...cardDay, year: 'numeric' } as const
+let serverCardDay: Intl.DateTimeFormat | undefined
+let serverCardDayYear: Intl.DateTimeFormat | undefined
+let utcCardDay: Intl.DateTimeFormat | undefined
+let utcCardDayYear: Intl.DateTimeFormat | undefined
+
+export function timeAgo(date: Date | string, initialRenderEpoch?: number): string {
   const d = typeof date === 'string' ? new Date(date) : date
-  const now = new Date()
+  // A serialized initial-render reference fixes both the elapsed-time
+  // bucket and archived-date zone across server/browser hydration.
+  const initial = initialRenderEpoch !== undefined
+  const now = initial ? new Date(initialRenderEpoch) : new Date()
   const seconds = Math.floor((now.getTime() - d.getTime()) / 1000)
 
   if (seconds < 60) return t.time.now
@@ -27,10 +40,20 @@ export function timeAgo(date: Date | string): string {
   if (days < 7) return t.time.daysAgo(days)
 
   // Same year: "Jun 5"  ·  Different year: "Jun 5, 2024"
-  if (d.getFullYear() === now.getFullYear()) {
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const sameYear = initial ? d.getUTCFullYear() === now.getUTCFullYear() : d.getFullYear() === now.getFullYear()
+  if (initial && Number.isFinite(d.getTime())) {
+    const format = sameYear
+      ? (utcCardDay ??= new Intl.DateTimeFormat('en-US', { ...cardDay, timeZone: 'UTC' }))
+      : (utcCardDayYear ??= new Intl.DateTimeFormat('en-US', { ...cardDayYear, timeZone: 'UTC' }))
+    return format.format(d)
   }
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  if (typeof window !== 'undefined' || !Number.isFinite(d.getTime())) {
+    return d.toLocaleDateString('en-US', sameYear ? cardDay : cardDayYear)
+  }
+  const format = sameYear
+    ? (serverCardDay ??= new Intl.DateTimeFormat('en-US', cardDay))
+    : (serverCardDayYear ??= new Intl.DateTimeFormat('en-US', cardDayYear))
+  return format.format(d)
 }
 
 export function truncate(str: string, max: number): string {

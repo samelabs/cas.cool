@@ -52,7 +52,11 @@ export async function dropTestDatabaseWithExecutor(
   await closeTestPool()
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await queryFn(`DROP DATABASE IF EXISTS ${IDENT} WITH (FORCE)`)
+      // pg-pool.end() may resolve before idle socket FIN reaches PostgreSQL.
+      // Let clients disconnect normally: FORCE here would race their shutdown
+      // and emit an unhandled 57P01. A genuinely live client still fails
+      // after the bounded retry; only provisioning may force old orphan DBs.
+      await queryFn(`DROP DATABASE IF EXISTS ${IDENT}`)
       return
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)

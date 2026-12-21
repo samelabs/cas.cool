@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({ prisma: null as unknown as PrismaClient }))
 vi.mock('@/lib/db', () => db)
 let pool: Pool
 let search: typeof import('@/lib/services/search.service')
+let productPosts: typeof import('@/lib/services/post.service')
 let posts: typeof import('@/lib/services/post-core.service')
 
 beforeAll(async () => {
@@ -19,6 +20,7 @@ beforeAll(async () => {
   db.prisma = new PrismaClient({ adapter: new PrismaPg(pool) })
   search = await import('@/lib/services/search.service')
   posts = await import('@/lib/services/post-core.service')
+  productPosts = await import('@/lib/services/post.service')
   await sql(`INSERT INTO "User" (id, email, username, "passwordHash", "createdAt", "updatedAt")
     VALUES ('pagination_author', 'pagination@example.test', 'pagination_author', 'x', now(), now())`)
   await sql(`INSERT INTO "Post" (id, "shortCode", "authorId", content, images, "createdAt", "updatedAt")
@@ -57,6 +59,46 @@ describe('pagination query boundaries', () => {
     const second = await search.searchPostsAfterCursor(query, undefined, first.nextCursor!, 1.9)
     expect(second.posts).toHaveLength(1)
     expect(second.posts[0].id).not.toBe(first.posts[0].id)
+  })
+
+  it('includes tagged replies only in explicit CAS discussions, and paginates them', async () => {
+    await sql(`INSERT INTO "Chemical" (id, "casNumber", "postCount", "createdAt", "updatedAt")
+      VALUES ('discussion_chemical', '67-56-1', 2, now(), now())`)
+    await sql(`INSERT INTO "Post" (id, "shortCode", "authorId", "parentId", content, images, "createdAt", "updatedAt")
+      VALUES ('pid_20', 'casreply20', 'pagination_author', 'pid_1', 'tagged reply', '{}'::text[], now(), now()),
+             ('pid_21', 'casreply21', 'pagination_author', 'pid_1', 'second tagged reply', '{}'::text[], now() - interval '1 second', now())`)
+    await sql(`INSERT INTO "_ChemicalToPost" ("A", "B") VALUES ('discussion_chemical', 'pid_20'), ('discussion_chemical', 'pid_21')`)
+    const old = await productPosts.getTimelinePage({ tab: 'latest', cas: '67-56-1' })
+    expect(old.posts).toEqual([])
+    const first = await productPosts.getTimelinePage({ tab: 'latest', cas: '67-56-1', casDiscussion: true, take: 1 })
+    expect(first.posts.map(p => p.id)).toEqual(['pid_20'])
+    expect(first.posts[0].replyToUsername).toBe('pagination_author')
+    const second = await productPosts.getTimelinePage({ tab: 'latest', cas: '67-56-1', casDiscussion: true, take: 1, cursor: first.nextCursor! })
+    expect(second.posts.map(p => p.id)).toEqual(['pid_21'])
+    const generic = await productPosts.getTimelinePage({ tab: 'latest' })
+    expect(generic.posts.every(p => !p.parentId)).toBe(true)
+  })
+
+  it('projects current viewer follow status for people-only search results', async () => {
+    await sql(`INSERT INTO "User" (id, email, username, "displayName", "passwordHash", "createdAt", "updatedAt")
+      VALUES ('search_person_a', 'search-a@example.test', 'search_person_a', 'Search-only example', 'x', now(), now()),
+             ('search_person_b', 'search-b@example.test', 'search_person_b', 'Search-only example', 'x', now(), now())`)
+    await sql(`INSERT INTO "Follow" (id, "followerId", "followingId", "createdAt")
+      VALUES ('search_follow', 'pagination_author', 'search_person_a', now())`)
+    const results = await search.getSearchSuggestions('Search-only example', 'pagination_author')
+    expect(results.users.map(u => u.id).sort()).toEqual(['search_person_a', 'search_person_b'])
+    expect(results.followingIds).toEqual(['search_person_a'])
+    expect((await search.getSearchSuggestions('Search-only example')).followingIds).toEqual([])
+    expect((await search.searchPostsFirstPage('Search-only example')).posts).toEqual([])
+  })
+
+  it('preserves the people-search eligibility boundary without disabling CAS suggestions', async () => {
+    // User indexes use interior trigrams; short and pure CAS input should
+    // never expand into a full User suggestion scan.
+    expect((await search.getSearchSuggestions('se')).users).toEqual([])
+    await sql(`UPDATE "User" SET "displayName"='67-56-1' WHERE id='search_person_b'`)
+    expect((await search.getSearchSuggestions('67-56-1')).users).toEqual([])
+    expect((await search.getSearchSuggestions('67-56-1')).chemicals.map(c => c.casNumber)).toContain('67-56-1')
   })
 
   it('paginates ancestor chains with cursor across soft-deleted boundary posts', async () => {

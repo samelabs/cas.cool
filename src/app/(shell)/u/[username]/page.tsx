@@ -1,6 +1,8 @@
 import Link from 'next/link'
+import PublicBackLink from '@/components/layout/PublicBackLink'
 import { t } from '@/lib/i18n'
 import { notFound } from 'next/navigation'
+import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
 import { getCurrentUser } from '@/lib/auth'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -110,7 +112,7 @@ export default async function ProfilePage({
   const [isFollowing, feedData] = await Promise.all([
     me ? checkFollow(me.id, user.id) : Promise.resolve(false),
     tab === 'likes'
-      ? getTimelinePage({ tab: 'latest', likedBy: user.id, userId: me?.id }).then((result) => ({
+      ? getTimelinePage({ tab: 'latest', likedBy: user.id, userId: me?.id, take: PUBLIC_BROWSE_PAGE_SIZE }).then((result) => ({
           posts: result.posts,
           nextCursor: result.nextCursor,
           basePath: `/api/posts?likedBy=${user.id}`,
@@ -118,6 +120,7 @@ export default async function ProfilePage({
       : getTimelinePage({
           tab: 'latest',
           author: user.id,
+          take: PUBLIC_BROWSE_PAGE_SIZE,
           scope: tab === 'replies' ? 'replies' : tab === 'media' ? 'media' : undefined,
           userId: me?.id,
         }).then((result) => ({
@@ -141,11 +144,11 @@ export default async function ProfilePage({
     <>
       <header className="sticky top-0 z-30 border-b border-line bg-surface/80 px-4 backdrop-blur-md">
         <div className="flex h-[53px] items-center gap-4">
-          <Link href="/" className="grid h-9 w-9 place-items-center rounded-full hover:bg-surface-hover/70">
+          <PublicBackLink className="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-surface-hover/70">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
             </svg>
-          </Link>
+          </PublicBackLink>
           <div className="min-w-0">
             <h1 className="flex items-center gap-1 truncate text-lg font-extrabold text-ink">
               {displayName}
@@ -187,6 +190,7 @@ export default async function ProfilePage({
             ) : (
               <>
                 <Link
+                  prefetch={false}
                   href={`/messages/new?to=${user.id}`}
                   className="inline-flex h-9 items-center justify-center rounded-full bg-surface px-4 text-sm font-semibold text-ink ring-1 ring-line-strong transition-colors hover:bg-surface-hover"
                 >
@@ -259,6 +263,7 @@ export default async function ProfilePage({
           return (
             <Link
               key={t.id}
+              prefetch={false}
               href={`/u/${user.username}?tab=${t.id}`}
               className={cn(
                 'relative flex-1 py-4 text-center text-base font-semibold transition-colors hover:bg-surface-hover',
@@ -276,7 +281,7 @@ export default async function ProfilePage({
 
       {/* Feed */}
       <InfinitePostList
-        basePath={basePath}
+        basePath={`${basePath}&take=${PUBLIC_BROWSE_PAGE_SIZE}`}
         initialPosts={initialPosts}
         initialNextCursor={nextCursor}
         variant={tab === 'media' ? 'media' : 'feed'}

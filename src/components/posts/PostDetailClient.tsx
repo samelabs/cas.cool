@@ -64,7 +64,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
           <Avatar src={author.avatar} name={displayName} username={author.username} size="md" className="opacity-50" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-ink-muted">{displayName}</p>
-            <p className="text-sm text-ink-faint">@{author.username}</p>
+            <p className="text-sm text-ink-faint">{`@${author.username}`}</p>
             <p className="mt-2 text-base italic leading-relaxed text-ink-faint">
               {t.postCard.deleted}
             </p>
@@ -99,7 +99,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
             {author.verificationStatus === 'verified' && <VerifiedBadge className="h-4 w-4 text-brand shrink-0" />}
           </div>
           <Link href={`/u/${author.username}`} prefetch={false} className="text-sm text-ink-muted hover:underline">
-            @{author.username}
+            {`@${author.username}`}
           </Link>
         </div>
 
@@ -111,6 +111,15 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
           <PostMenu post={post} onDeleted={onDeleted} />
         </div>
       </div>
+
+      {post.replyToUsername && (
+        <p className="mt-3 text-sm text-ink-muted">
+          {t.postCard.replyingTo}{' '}
+          <Link href={`/u/${post.replyToUsername}`} prefetch={false} className="font-medium text-brand-ink hover:underline">
+            {`@${post.replyToUsername}`}
+          </Link>
+        </p>
+      )}
 
       {/* Content */}
       <div className="mt-3">
@@ -147,12 +156,14 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
 
       {/* Quoted post — clickable card linking to the original post */}
       {post.quotedPost && (
-        <Link
-          href={postUrl(post.quotedPost)}
-          scroll={false}
-          prefetch={false}
-          className="mt-3 block rounded-xl border border-line/60 p-3 transition-colors hover:bg-surface-hover"
-        >
+        <div className="relative mt-3 rounded-xl border border-line/60 p-3 transition-colors hover:bg-surface-hover">
+          <Link
+            href={postUrl(post.quotedPost)}
+            scroll={false}
+            prefetch={false}
+            aria-label={t.postCard.openQuotedPost}
+            className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-brand"
+          />
           {post.quotedPost.deletedAt ? (
             <p className="text-base italic leading-relaxed text-ink-faint">
               {t.postCard.deleted}
@@ -161,9 +172,9 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
             <>
               <div className="flex items-center gap-1.5 text-sm">
                 <Avatar src={post.quotedPost.author.avatar} name={post.quotedPost.author.displayName || post.quotedPost.author.username} username={post.quotedPost.author.username} size="sm" className="shrink-0" />
-                <span className="font-semibold text-ink hover:underline">{post.quotedPost.author.displayName || post.quotedPost.author.username}</span>
+                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 min-w-0 truncate font-semibold text-ink hover:underline">{post.quotedPost.author.displayName || post.quotedPost.author.username}</Link>
                 {post.quotedPost.author.verificationStatus === 'verified' && <VerifiedBadge className="h-3.5 w-3.5 text-brand" />}
-                <span className="text-ink-faint hover:underline">@{post.quotedPost.author.username}</span>
+                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 text-ink-faint hover:underline">{`@${post.quotedPost.author.username}`}</Link>
               </div>
               {post.quotedPost.content && (
                 <p className="mt-1 whitespace-pre-wrap break-words text-base leading-relaxed text-ink-muted">
@@ -181,7 +192,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
               )}
             </>
           )}
-        </Link>
+        </div>
       )}
 
       {/* Timestamp — no border separator. When edited, show only the edit time. */}
@@ -225,9 +236,8 @@ export interface PostDetailClientProps {
  * via `onReady`. When a reply is posted, we call `inject(newReply)` which
  * appends it to the first page of the SWR cache — no refetch needed.
  *
- * Non-logged-in (guest) visitors: `initialReplyCursor` is null from SSR,
- * which disables infinite scroll entirely. A login prompt replaces the
- * reply box.
+ * Guests render the bounded SSR discussion without mounting an infinite list;
+ * focus and reconnect cannot replace the public preview with a larger page.
  */
 export function PostDetailClient({
   postId,
@@ -456,21 +466,25 @@ export function PostDetailClient({
           </div>
         ) : (
           <div className="border-b border-line bg-brand-tint/40 px-4 py-3 text-center text-sm text-ink-muted">
-            <Link href="/login" className="font-semibold text-brand hover:underline">{t.common.signIn}</Link> {t.feed.signInToReply}
+            <Link href="/login" prefetch={false} className="font-semibold text-brand hover:underline">{t.common.signIn}</Link> {t.feed.signInToReply}
           </div>
         )}
 
-        <InfinitePostList
-          basePath={basePath}
-          initialPosts={initialReplies}
-          initialNextCursor={initialReplyCursor}
-          hideEmpty
-          hideEndSeparator
-          onReady={handleReady}
-        />
-
-        {/* Bottom padding so the last reply isn't hidden behind the fixed mobile nav */}
-        <div className="h-20 md:hidden" />
+        {currentUser ? (
+          <InfinitePostList
+            basePath={basePath}
+            initialPosts={initialReplies}
+            initialNextCursor={initialReplyCursor}
+            replyingTo={mainPost.author.username}
+            hideEmpty
+            hideEndSeparator
+            onReady={handleReady}
+          />
+        ) : (
+          initialReplies.map((reply) => (
+            <PostCard key={reply.id} post={reply} replyingTo={mainPost.author.username} />
+          ))
+        )}
       </div>
 
       {currentUser && !mainPost.deletedAt && (

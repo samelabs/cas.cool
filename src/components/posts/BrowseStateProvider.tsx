@@ -4,12 +4,16 @@ import { getScrollY, getScrollHeight, scrollToY, onScroll as onScrollEvent } fro
 import {
   createContext,
   useContext,
+  useCallback,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { SWRConfig } from 'swr'
+import { usePathname, useSearchParams } from 'next/navigation'
+import { Suspense } from 'react'
+import { observedPublicPrevious, type BrowseVisit } from '@/lib/public-history'
 
 /**
  * Browse-state ownership — one identity, one cache, one scroll memory.
@@ -52,6 +56,29 @@ export interface BrowseScrollStore {
 }
 
 const ScrollContext = createContext<BrowseScrollStore | null>(null)
+
+interface BrowseReturn {
+  current: string
+  previous: string | null
+}
+
+const BrowseReturnContext = createContext<BrowseReturn | null>(null)
+
+export function useBrowseReturn() {
+  return useContext(BrowseReturnContext)
+}
+
+// Same-document navigation observation is scoped to the identity-owned provider.
+// This is a fallback for browsers that cannot inspect their history entries.
+function BrowseRouteObserver({ onVisit }: { onVisit: (visit: BrowseVisit) => void }) {
+  const pathname = usePathname()
+  const search = useSearchParams()
+  useEffect(() => {
+    onVisit({ href: window.location.pathname + window.location.search + window.location.hash, length: window.history.length })
+  }, [pathname, search, onVisit])
+  return null
+}
+
 
 /** Owns the SWR cache and the scroll position for a bounded set of lists.
  * An evicted list loses its infinite metadata, every cursor page, and its
@@ -121,11 +148,24 @@ function BrowseStateInner({ children }: { children: ReactNode }) {
   // SWRConfig reads `provider` once per mount; it must return this
   // instance's stable cache.
   const [provider] = useState(() => () => cache)
+  const previousVisit = useRef<BrowseVisit | null>(null)
+  const [browseReturn, setBrowseReturn] = useState<BrowseReturn | null>(null)
+  const onVisit = useCallback((visit: BrowseVisit) => {
+    if (previousVisit.current?.href === visit.href && previousVisit.current.length === visit.length) return
+    const previous = observedPublicPrevious(previousVisit.current, visit, window.location.origin)
+    previousVisit.current = visit
+    setBrowseReturn({ current: visit.href, previous })
+  }, [])
 
   return (
     <BrowseCacheContext.Provider value={cache}>
       <ScrollContext.Provider value={scrollStore}>
-        <SWRConfig value={{ provider }}>{children}</SWRConfig>
+        <BrowseReturnContext.Provider value={browseReturn}>
+          <Suspense fallback={null}>
+            <BrowseRouteObserver onVisit={onVisit} />
+          </Suspense>
+          <SWRConfig value={{ provider }}>{children}</SWRConfig>
+        </BrowseReturnContext.Provider>
       </ScrollContext.Provider>
     </BrowseCacheContext.Provider>
   )
@@ -180,12 +220,18 @@ export function useBrowseScroll(key: string | null, contentTick: number) {
       // Below ~one viewport of scroll, restoring is noise — skip.
       if (y != null && y > 400) pendingRef.current = { key, y }
     }
+    const routeHref = window.location.pathname + window.location.search
     let raf = 0
+    let lastY = getScrollY()
     const save = () => {
       raf = 0
-      store.save(key, getScrollY())
+      store.save(key, lastY)
     }
     const onScroll = () => {
+      // The shared mobile scroller survives route transitions. A scroll
+      // emitted by the destination must not overwrite this list's memory.
+      if (window.location.pathname + window.location.search !== routeHref) return
+      lastY = getScrollY()
       if (!raf) raf = requestAnimationFrame(save)
     }
     // Scroll subscription via scroll-context: window on desktop, the feed
@@ -195,9 +241,9 @@ export function useBrowseScroll(key: string | null, contentTick: number) {
     return () => {
       unsubscribeScroll()
       if (raf) cancelAnimationFrame(raf)
-      // Final save on unmount — the position the user left at when
-      // navigating into a post detail page.
-      store.save(key, getScrollY())
+      // Flush the last sample captured on this route. Reading fresh scroll
+      // position at unmount may already address the destination DOM.
+      store.save(key, lastY)
       store.close(key)
     }
   }, [store, key])

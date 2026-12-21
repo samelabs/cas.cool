@@ -296,7 +296,7 @@ export async function editPost(
     await tx.$queryRaw`SELECT id FROM "Post" WHERE "shortCode" = ${shortCode} FOR UPDATE`
     const post = await tx.post.findFirst({
       where: { shortCode, deletedAt: null },
-      select: { id: true, authorId: true, createdAt: true, images: true },
+      select: { id: true, authorId: true, createdAt: true, images: true, quotePostId: true },
     })
     if (!post) return { ok: false as const, error: err(404, 'not_found', 'Post not found.') }
     if (post.authorId !== actor.id) {
@@ -320,6 +320,9 @@ export async function editPost(
       ? input.images.slice(0, MAX_IMAGES)
       : post.images
 
+    if (!content && post.quotePostId) {
+      return { ok: false as const, error: err(400, 'bad_request', 'Quote posts require text.') }
+    }
     if (!content && keepImages.length === 0) {
       return { ok: false as const, error: err(400, 'bad_request', 'Content is required.') }
     }

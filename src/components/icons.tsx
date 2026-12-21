@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react'
+import flask from '@/lib/brand/flask.json'
 
 type IconProps = SVGProps<SVGSVGElement> & { filled?: boolean }
 
@@ -166,10 +167,8 @@ export function MoreIcon(props: IconProps) {
 
 export function FlaskIcon(props: IconProps) {
   return (
-    <svg {...base(props)}>
-      <path d="M9 3h6" />
-      <path d="M10 3v6L4.5 18a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9V3" />
-      <path d="M7.5 14h9" />
+    <svg {...base(props)} viewBox={flask.viewBox}>
+      {flask.paths.map(d => <path key={d} d={d} />)}
     </svg>
   )
 }

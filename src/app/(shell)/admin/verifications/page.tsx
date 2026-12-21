@@ -1,15 +1,18 @@
 'use client'
 
-import { useState, useEffect, useTransition } from 'react'
+import { useState } from 'react'
+import useSWR from 'swr'
+import { ListPager } from '@/components/ui/ListPager'
 import { t } from '@/lib/i18n'
 import { Avatar } from '@/components/ui/Avatar'
 import { useToast } from '@/components/ui/Toast'
-import { get, post } from '@/lib/api-client'
+import { swrFetcher, post } from '@/lib/api-client'
 
-function verificationsUrl(status: string, q: string): string {
+function verificationsUrl(status: string, q: string, cursor: string | null): string {
   const p = new URLSearchParams()
   p.set('status', status)
   if (q) p.set('q', q)
+  if (cursor) p.set('cursor', cursor)
   return `/api/admin/verifications?${p.toString()}`
 }
 
@@ -40,36 +43,20 @@ interface Submission {
 
 export default function AdminVerificationsPage() {
   const { showToast } = useToast()
-  const [submissions, setSubmissions] = useState<Submission[]>([])
+  const [cursors, setCursors] = useState<(string | null)[]>([null])
   const [filter, setFilter] = useState('pending')
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [acting, setActing] = useState<string | null>(null)
   const [rejectingId, setRejectingId] = useState<string | null>(null)
   const [rejectNote, setRejectNote] = useState('')
-  const [initialLoaded, setInitialLoaded] = useState(false)
-
-  const [, startTransition] = useTransition()
-  const loading = !initialLoaded
-
-  useEffect(() => {
-    startTransition(async () => {
-      try {
-        const result = await get<{ submissions: Submission[] }>(
-          verificationsUrl(filter, searchQuery),
-        )
-        if (!result.ok) throw new Error(result.error ?? undefined)
-        setSubmissions(result.data!.submissions)
-      } catch {
-        showToast(t.admin.verificationsLoadFailed, 'error')
-      } finally {
-        setInitialLoaded(true)
-      }
-    })
-  }, [filter, searchQuery, showToast, startTransition])
+  const cursor = cursors[cursors.length - 1]
+  const { data, error, isLoading: loading, mutate } = useSWR<{ submissions: Submission[]; nextCursor: string | null }>(verificationsUrl(filter, searchQuery, cursor), swrFetcher)
+  const submissions = data?.submissions ?? []
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
+    setCursors([null])
     setSearchQuery(searchInput.trim())
   }
 
@@ -79,17 +66,7 @@ export default function AdminVerificationsPage() {
       const result = await post(`/api/admin/verifications/${id}/approve`)
       if (!result.ok) throw new Error(result.error ?? undefined)
       showToast(t.admin.approveToast, 'success')
-      startTransition(async () => {
-        try {
-          const result = await get<{ submissions: Submission[] }>(
-            verificationsUrl(filter, searchQuery),
-          )
-          if (!result.ok) throw new Error(result.error ?? undefined)
-          setSubmissions(result.data!.submissions)
-        } catch {
-          showToast(t.admin.verificationsLoadFailed, 'error')
-        }
-      })
+      void mutate()
     } catch {
       showToast(t.admin.approveFailed, 'error')
     } finally {
@@ -105,17 +82,7 @@ export default function AdminVerificationsPage() {
       })
       if (!result.ok) throw new Error(result.error ?? undefined)
       showToast(t.admin.rejectToast, 'info')
-      startTransition(async () => {
-        try {
-          const result = await get<{ submissions: Submission[] }>(
-            verificationsUrl(filter, searchQuery),
-          )
-          if (!result.ok) throw new Error(result.error ?? undefined)
-          setSubmissions(result.data!.submissions)
-        } catch {
-          showToast(t.admin.verificationsLoadFailed, 'error')
-        }
-      })
+      void mutate()
     } catch {
       showToast(t.admin.rejectFailed, 'error')
     } finally {
@@ -151,7 +118,7 @@ export default function AdminVerificationsPage() {
           {tabs.map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setFilter(tab.id)}
+              onClick={() => { setCursors([null]); setFilter(tab.id) }}
               className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold transition-colors ${
                 filter === tab.id
                   ? 'bg-brand text-white'
@@ -167,6 +134,8 @@ export default function AdminVerificationsPage() {
       {/* List */}
       {loading ? (
         <p className="py-8 text-center text-ink-muted">{t.common.loadingEllipsis}</p>
+      ) : error ? (
+        <div role="alert" className="py-8 text-center text-ink-muted">{t.admin.verificationsLoadFailed} <button type="button" className="text-brand" onClick={() => void mutate()}>{t.common.retry}</button></div>
       ) : submissions.length === 0 ? (
         <p className="py-8 text-center text-ink-muted">{t.admin.noSubmissions}</p>
       ) : (
@@ -282,6 +251,7 @@ export default function AdminVerificationsPage() {
           ))}
         </div>
       )}
+      <ListPager previous={cursors.length > 1 ? () => setCursors(cursors.slice(0, -1)) : undefined} next={data?.nextCursor ? () => setCursors([...cursors, data.nextCursor]) : undefined} disabled={loading || !!acting} />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useMobileTimelinePosted } from '@/components/layout/MobileFeedChrome'
 import { ComposeBox } from '@/components/posts/ComposeBox'
 import { FlaskIcon } from '@/components/icons'
 import { useAuth, useSite } from '@/components/Providers'
@@ -22,6 +23,7 @@ export default function TimelineTopBar({
 }) {
   const { currentUser } = useAuth()
   const site = useSite()
+  useMobileTimelinePosted(onPosted)
 
   if (!currentUser) {
     return (
@@ -38,13 +40,13 @@ export default function TimelineTopBar({
           </p>
           <div className="mt-1 flex w-full items-center gap-3">
             <Link
-              href="/login"
+              href="/login" prefetch={false}
               className="flex-1 rounded-full bg-surface py-2.5 text-center text-base font-bold text-brand ring-1 ring-brand/30 transition-colors hover:bg-brand-tint"
             >
               {t.auth.signIn}
             </Link>
             <Link
-              href="/register"
+              href="/register" prefetch={false}
               className="flex-1 rounded-full bg-brand py-2.5 text-center text-base font-bold text-white transition-colors hover:bg-brand-strong"
             >
               {t.auth.signUp}
@@ -57,7 +59,7 @@ export default function TimelineTopBar({
 
   // Logged in: just the compact compose box
   return (
-    <div className="border-b border-line">
+    <div className="hidden border-b border-line md:block">
       <ComposeBox compact hideAvatar onPosted={onPosted} />
     </div>
   )

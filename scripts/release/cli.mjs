@@ -33,6 +33,7 @@ import { execFile } from 'node:child_process'
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import { deploy, preflight } from './executor.mjs'
+import { fetchMainPushChecks, fetchRetainedChecks, readConnectionCount } from './ci-evidence.mjs'
 
 const ARGS = process.argv.slice(2)
 const CMD = ARGS[0]
@@ -86,15 +87,6 @@ function execFileSyncShell(cmd, timeoutMs) {
   })
 }
 
-async function fetchCheckRuns(sha) {
-  const res = await fetch(`https://api.github.com/repos/samelabs/cas.cool/commits/${sha}/check-runs`, {
-    headers: { 'User-Agent': 'cascool-release-executor', Accept: 'application/vnd.github+json' },
-  })
-  if (!res.ok) throw new Error(`check-runs API ${res.status}`)
-  const data = await res.json()
-  return data.check_runs ?? []
-}
-
 async function livePm2App() {
   // Always re-read after claiming the release lock. A different release
   // may have completed between the initial preflight and the lock claim.
@@ -110,7 +102,7 @@ async function currentReleaseDir() {
 
 const io = {
   exec: (cmd, opts) => sh(cmd, opts),
-  fetchCheckRuns,
+  fetchCheckRuns: (sha, { retained } = {}) => retained ? fetchRetainedChecks(sha) : fetchMainPushChecks(sha),
   now: () => Date.now(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   selfPid: () => process.pid,
@@ -185,7 +177,7 @@ const io = {
   },
   appDbConnections: async () => {
     const r = await sh(`${CONF.psqlCmd} -c "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name NOT LIKE 'psql%'"`)
-    return Number(r.stdout.trim() || 0)
+    return readConnectionCount(r)
   },
   recordBaseline: async (sharedRoot) => {
     const r = await sh(`${CONF.psqlCmd} -c 'SELECT (SELECT count(*) FROM "User") || chr(32) || (SELECT count(*) FROM "Post")'`)

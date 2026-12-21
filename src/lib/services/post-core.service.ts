@@ -56,6 +56,8 @@ export interface TimelineQuery {
   /** Extra product predicate, applied in SQL before keyset pagination
    *  (e.g. the chemical layer's CAS condition — opaque to this module). */
   postWhere?: Prisma.PostWhereInput
+  /** Explicit discussion selection includes both roots and replies. */
+  includeReplies?: boolean
   author?: string
   scope?: 'replies' | 'media'
   likedBy?: string
@@ -148,7 +150,7 @@ export async function getTimelinePage(params: TimelineQuery): Promise<FeedPage> 
       cursor, take, userId: user,
     })
   } else if (tab === 'latest') {
-    const filter: FeedFilter = { parentId: 'root' }
+    const filter: FeedFilter = params.includeReplies && params.postWhere ? { includeReplyContext: true } : { parentId: 'root' }
     if (params.repliesOf) {
       delete filter.parentId
       filter.childOf = params.repliesOf
@@ -195,7 +197,10 @@ export async function getPostByShortCode(
 ): Promise<CorePost | null> {
   const post = await db.post.findUnique({
     where: { shortCode },
-    include: postInclude(currentUserId ?? undefined),
+    include: {
+      ...postInclude(currentUserId ?? undefined),
+      parent: { select: { author: { select: { username: true } } } },
+    },
   })
   return post ? serializePost(post) : null
 }
@@ -284,7 +289,10 @@ export async function getPostChain(
   const ancestorIds = selectedRows.map((r) => r.id)
   const ancestors = await db.post.findMany({
     where: { id: { in: ancestorIds } },
-    include: postInclude(currentUserId ?? undefined),
+    include: {
+      ...postInclude(currentUserId ?? undefined),
+      parent: { select: { author: { select: { username: true } } } },
+    },
   })
 
   const ancestorMap = new Map(ancestors.map((p) => [p.id, p]))

@@ -2,8 +2,9 @@
 
 import { useState, type FormEvent } from 'react'
 import { t } from '@/lib/i18n'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { authReturnPath } from '@/lib/auth-return'
+import { AuthSwitchLink } from '@/components/AuthSwitchLink'
 import { Button } from '@/components/ui/Button'
 import { useAuth, useSite } from '@/components/Providers'
 import { useToast } from '@/components/ui/Toast'
@@ -22,6 +23,7 @@ export default function LoginPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    const next = authReturnPath(new URLSearchParams(window.location.search).get('next'))
     setError('')
     setLoading(true)
     try {
@@ -29,7 +31,7 @@ export default function LoginPage() {
       if (!result.ok) throw new Error(result.error || t.auth.invalidCredentials)
       setAuthUser(result.data!.user)
       showToast(t.auth.welcomeBack, 'success', 2000)
-      router.push('/')
+      router.push(next ?? '/')
       router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errors.somethingWrong)
@@ -89,9 +91,9 @@ export default function LoginPage() {
 
         <p className="text-center text-sm text-ink-faint">
           {t.auth.newTo(site.name)}{' '}
-          <Link href="/register" className="font-semibold text-brand hover:underline">
+          <AuthSwitchLink path="/register">
             {t.auth.createAccount}
-          </Link>
+          </AuthSwitchLink>
         </p>
       </form>
     </div>

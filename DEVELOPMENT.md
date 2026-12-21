@@ -77,6 +77,8 @@ npm run db:deploy     # prisma migrate deploy (apply committed migrations)
 
 ## Checks
 
+Run the full suite as a non-root user (including in local containers) so file permission checks exercise real OS enforcement.
+
 ```bash
 npm run lint        # eslint — expect 0 errors, 0 warnings
 npm run typecheck   # tsc --noEmit

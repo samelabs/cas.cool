@@ -47,19 +47,24 @@ export function ReplyEditor({ target, author, composer, onClose }: ReplyEditorPr
         <label htmlFor={input} className="mb-1 block text-sm text-ink-muted">
           {t.postCard.replyingTo} <span className="break-all font-semibold text-ink">@{target}</span>
         </label>
-        <AutoResizeTextarea
-          id={input}
-          value={content}
-          onChange={(event) => change(event.target.value)}
-          readOnly={submitting}
-          minRows={onClose ? 2 : 1}
-          maxHeight={176}
-          maxLength={limit + 50}
-          placeholder={t.messages.replyPlaceholder}
-          aria-invalid={remaining < 0}
-          aria-describedby={error ? `${limitHelp} ${errorMessage}` : limitHelp}
-          className="rounded-lg bg-canvas px-3 py-2"
-        />
+        <div className={cn(
+          'rounded-xl border bg-surface-hover',
+          remaining < 0 ? 'border-danger' : 'border-line-strong focus-within:border-brand',
+        )}>
+          <AutoResizeTextarea
+            id={input}
+            value={content}
+            onChange={(event) => change(event.target.value)}
+            readOnly={submitting}
+            minRows={2}
+            maxHeight={176}
+            maxLength={limit + 50}
+            placeholder={t.messages.replyPlaceholder}
+            aria-invalid={remaining < 0}
+            aria-describedby={error ? `${limitHelp} ${errorMessage}` : limitHelp}
+            className="block rounded-xl px-3 py-2"
+          />
+        </div>
         {error && <p id={errorMessage} role="alert" className="mt-1 text-sm text-danger">{error}</p>}
         <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p id={limitHelp} aria-live={remaining < 0 ? 'polite' : 'off'}

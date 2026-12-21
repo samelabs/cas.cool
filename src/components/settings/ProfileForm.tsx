@@ -98,8 +98,8 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
       const file = new File([croppedBlob], `banner.${ext}`, { type: mime })
       const url = await uploadFile(file, 'banner')
       if (!url) throw new Error()
-      setBanner(url)
       await patchUser({ banner: url })
+      setBanner(url)
       showToast(t.settings.bannerUpdated, 'success', 2000)
       // Close after success.
       URL.revokeObjectURL(pendingBannerPreview)
@@ -246,8 +246,8 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
                     try {
                       const url = await uploadFile(file, 'avatar')
                       if (!url) throw new Error()
-                      setAvatar(url)
                       await patchUser({ avatar: url })
+                      setAvatar(url)
                       showToast(t.settings.avatarUpdated, 'success', 2000)
                     } catch {
                       showToast(t.settings.avatarUploadFailed, 'error')

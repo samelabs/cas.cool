@@ -106,6 +106,7 @@ async function searchPostsPage(
     SELECT p.id, p."createdAt"
     FROM "Post" p
     WHERE p."parentId" IS NULL
+      AND p."deletedAt" IS NULL
       AND p.content ILIKE $1
       ${bigramPredicate}
       ${cursorPredicate}
@@ -120,6 +121,7 @@ async function searchPostsPage(
       JOIN "_ChemicalToPost" cp ON cp."B" = p.id
       JOIN "Chemical" c ON c.id = cp."A"
       WHERE p."parentId" IS NULL
+        AND p."deletedAt" IS NULL
         AND c."casNumber" ILIKE $1
         ${cursorPredicate}
       ORDER BY p."createdAt" DESC, p.id DESC
@@ -164,16 +166,15 @@ async function searchPostsPage(
  */
 export async function getSearchSuggestions(
   query: string,
-): Promise<{ users: SafeUser[]; chemicals: Array<{ casNumber: string; name: string | null; postCount: number }> }> {
+  currentUserId?: string | null,
+): Promise<{ users: SafeUser[]; followingIds: string[]; chemicals: Array<{ casNumber: string; name: string | null; postCount: number }>; partial: boolean }> {
   const q = query.trim()
-  if (q.length < 3 || !/[a-z]/i.test(q)) {
-    return { users: [], chemicals: [] }
-  }
-
-  const isCasLike = /[\d-]/.test(q) && q.replace(/[^0-9-]/g, '').length >= 3
-
-  const [users, chemicals] = await Promise.all([
-    prisma.user.findMany({
+  // Keep the established people-search eligibility boundary. In particular,
+  // short/non-word terms have no useful interior trigrams on the User
+  // indexes; do not turn a CAS/chemical search into a full User scan.
+  const peopleEligible = q.length >= 3 && /[a-z]/i.test(q)
+  const [peopleResult, chemicalResult] = await Promise.allSettled([
+    peopleEligible ? prisma.user.findMany({
       where: {
         OR: [
           { username: { contains: q, mode: 'insensitive' } },
@@ -181,26 +182,29 @@ export async function getSearchSuggestions(
         ],
       },
       select: userSelect,
-      orderBy: { followerCount: 'desc' },
+      orderBy: [{ followerCount: 'desc' }, { id: 'asc' }],
       take: 5,
-    }).then(serializeUsers).catch(() => []),
-    isCasLike
-      ? prisma.chemical.findMany({
-          where: {
-            postCount: { gt: 0 },
-            OR: [
-              { name: { contains: q, mode: 'insensitive' } },
-              { casNumber: { contains: q } },
-            ],
-          },
-          select: { casNumber: true, name: true, postCount: true },
-          orderBy: { postCount: 'desc' },
-          take: 5,
-        }).catch(() => [])
-      : Promise.resolve([]),
+    }).then(serializeUsers) : Promise.resolve([]),
+    getMatchingChemicals(q),
   ])
-
-  return { users, chemicals }
+  let users = peopleResult.status === 'fulfilled' ? peopleResult.value : []
+  const chemicals = chemicalResult.status === 'fulfilled' ? chemicalResult.value : []
+  let partial = peopleResult.status === 'rejected' || chemicalResult.status === 'rejected'
+  let followingIds: string[] = []
+  if (currentUserId && users.length > 0) {
+    try {
+      const relations = await prisma.follow.findMany({
+        where: { followerId: currentUserId, followingId: { in: users.map(u => u.id) } },
+        select: { followingId: true },
+      })
+      followingIds = relations.map(r => r.followingId)
+    } catch {
+      // Do not render people cards with a guessed "not following" state.
+      users = []
+      partial = true
+    }
+  }
+  return { users, followingIds, chemicals, partial }
 }
 
 /**
@@ -225,5 +229,5 @@ export async function getMatchingChemicals(
     select: { casNumber: true, name: true, postCount: true },
     orderBy: { postCount: 'desc' },
     take: limit,
-  }).catch(() => [])
+  })
 }

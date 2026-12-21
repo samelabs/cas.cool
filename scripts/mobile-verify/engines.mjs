@@ -18,6 +18,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { chromium, webkit, devices } from 'playwright'
+import { scrollY, scrollToEnd, openComposer, verifyComposerCancel, publishFromComposer } from './mobile-flow.mjs'
 
 const BASE = (() => {
   const i = process.argv.indexOf('--base')
@@ -62,7 +63,7 @@ const COLLECT = `(() => {
     shifts: window.__ev.shifts.length,
     fcp: window.__ev.fcp, lcp: window.__ev.lcp, longTasks: window.__ev.longTasks,
     supported: window.__ev.supported,
-    scrollY: Math.round(window.scrollY),
+    scrollY: Math.round(window.matchMedia('(max-width: 767px)').matches ? (document.getElementById('feed-scroller')?.scrollTop ?? 0) : window.scrollY),
     netRequests: performance.getEntriesByType('resource').length,
     jsKB: Math.round(performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script').reduce((a, r) => a + (r.transferSize || 0), 0) / 1024),
   }
@@ -105,14 +106,14 @@ async function runEngine(name, browserType, evidence) {
   //    mouse.wheel; IntersectionObserver is layout-driven, so programmatic
   //    scrollTo exercises the same pagination path a touch scroll does) ──
   for (let i = 0; i < 4; i++) {
-    await page.evaluate(`window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })`)
+    await scrollToEnd(page)
     await page.waitForTimeout(1300)
   }
   await phase('home-scrolled')
 
   // ── detail → back (SWR cache focus) ──
   const beforeBack = await page.evaluate(`window.__ev.fetches.length`)
-  const scrollBefore = await page.evaluate(`Math.round(window.scrollY)`)
+  const scrollBefore = Math.round(await scrollY(page))
   await page.locator('article a[href^="/p/"]').first().click()
   await page.waitForURL('**/p/**', { timeout: 8000 })
   await page.waitForTimeout(1800)
@@ -129,10 +130,21 @@ async function runEngine(name, browserType, evidence) {
   // ── CAS page (a CAS number that exists in the perf seed, 124 posts) ──
   await page.goto(`${BASE}/cas/3695000-30-8`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(2800)
-  await phase('cas-load')
-  await page.evaluate(`window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })`)
+  const casBefore = await phase('cas-load')
+  // Duplicate activation in one render turn must not queue an extra cursor.
+  // The button is exercised without scrolling the sentinel into view, so
+  // only the explicit user continuation is measured here.
+  const nextPage = page.getByRole('button', { name: 'Load more posts', exact: true })
+  await nextPage.waitFor()
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => b.textContent?.trim() === 'Load more posts' && !b.disabled))
+  await nextPage.evaluate(el => { el.click(); el.click() })
+  await page.waitForFunction(before => document.querySelectorAll('main article').length > before, casBefore.articles)
+  await page.waitForTimeout(1000)
+  const casManual = await phase('cas-manual-duplicate')
+  assert.equal(casManual.cursorCalls - casBefore.cursorCalls, 1, `${name}: one continuation for duplicate activation`)
+  await scrollToEnd(page)
   await page.waitForTimeout(1500)
-  await page.evaluate(`window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })`)
+  await scrollToEnd(page)
   await page.waitForTimeout(1500)
   await phase('cas-scrolled')
 
@@ -169,9 +181,16 @@ async function runEngine(name, browserType, evidence) {
 
   // ── compose ──
   const composeText = `engine verify ${name} ${Date.now().toString(36)}`
-  await page.locator('textarea').first().fill(composeText)
-  await page.waitForTimeout(300)
-  await page.getByRole('button', { name: 'Post', exact: true }).first().click()
+  const cancellation = await verifyComposerCancel(page)
+  if (cancellation) {
+    const { editor, ...result } = cancellation
+    evidence[name].phases['compose-cancel'] = result
+    assert.ok(result.nativeModal && result.nestedEscape && result.sameUrl && result.focusRestored && result.cleared &&
+      result.before > 0 && Math.abs(result.after - result.before) <= 120, `${name}: cancel preserves feed, scroll and focus`)
+  }
+  const editor = cancellation?.editor ?? await openComposer(page)
+  const postStatus = await publishFromComposer(page, editor, composeText)
+  assert.equal(postStatus, 201, `${name}: publish succeeds`)
   await page.waitForTimeout(2300)
   await phase('after-compose')
   evidence[name].phases['after-compose'].firstArticleHasIt = await page

@@ -50,6 +50,7 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
   const KEYBOARD_MIN = 120
   const maxVhRef = useRef(0)
   const barRef = useRef<HTMLDivElement>(null)
+  const [barHeight, setBarHeight] = useState(64)
 
   // Single anchor computation — used by BOTH the viewport event loop (rAF-
   // throttled) and the bar's own ResizeObserver. Bar-height changes (textarea
@@ -90,9 +91,15 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
 
   // Re-anchor when the bar itself resizes (multi-line input growth).
   useEffect(() => {
-    if (!expanded || !barRef.current) return
-    const ro = new ResizeObserver(applyAnchor)
-    ro.observe(barRef.current)
+    const bar = barRef.current
+    if (!bar) return
+    const measure = () => {
+      if (bar.offsetHeight > 0) setBarHeight(bar.offsetHeight)
+      if (expanded) applyAnchor()
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(bar)
     return () => ro.disconnect()
   }, [expanded, applyAnchor])
 
@@ -124,6 +131,8 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
   }
 
   return (
+    <>
+    <div aria-hidden className="md:hidden" style={{ height: barHeight }} />
     <div
       ref={barRef}
       className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 md:hidden"
@@ -143,7 +152,7 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
         )}
       >
         <Avatar src={author.avatar} name={author.displayName || author.username} username={author.username} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-sm text-ink-muted">
+        <span className="min-w-0 flex-1 truncate rounded-xl border border-line-strong bg-surface-hover px-3 py-2 text-base text-ink-muted">
           {prompt}
         </span>
       </button>
@@ -151,5 +160,6 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
         {expanded && <ReplyEditor target={target} author={author} composer={composer} onClose={closeBar} />}
       </div>
     </div>
+    </>
   )
 }

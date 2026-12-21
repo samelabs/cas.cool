@@ -8,6 +8,14 @@ export function normalizePageSize(value?: number): number {
   return Math.min(Math.max(size, 1), 50)
 }
 
+export const MAX_PRIVATE_PAGE = 10000
+
+/** Bound numbered private-list pages before converting to a database offset. */
+export function normalizePrivatePage(value: string | null | undefined): number {
+  const page = Number(value ?? 1)
+  return Number.isFinite(page) ? Math.min(MAX_PRIVATE_PAGE, Math.max(1, Math.trunc(page))) : 1
+}
+
 /** Match the UTC millisecond timestamps emitted by our keyset cursors.
  *  Round-tripping rejects invalid calendar dates that Date normalizes. */
 export function isCanonicalTimestamp(value: string): boolean {

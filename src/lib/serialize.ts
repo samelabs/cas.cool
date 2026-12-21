@@ -42,6 +42,10 @@ export function postInclude(currentUserId?: string | null) {
   return {
     author: { select: userSelect },
     quotedPost: { include: { author: { select: userSelect }, ...viewerState } },
+    // Only signed-in outer cards can expose an edit menu. Generated repost
+    // identity comes from the real relation, not the shape of the text.
+    // Guests and quote previews need no extra relation query.
+    repost: currentUserId ? { select: { id: true } } : undefined,
     // Engagement counts remain in the Post columns for every viewer.
     ...viewerState,
   } as const
@@ -75,6 +79,7 @@ interface RawPost {
   parent?: { author: { username: string } } | null
   likes?: RelationArr
   reposts?: RelationArr
+  repost?: { id: string } | null
   bookmarks?: RelationArr
 }
 
@@ -88,6 +93,7 @@ export function serializePost(p: RawPost): CorePost {
     replyToUsername: p.parent?.author.username ?? null,
     content: p.content,
     quotePostId: p.quotePostId ?? null,
+    ...(p.repost !== undefined ? { isPureRepost: p.repost !== null } : {}),
     quotedPost: p.quotedPost ? serializePost(p.quotedPost as RawPost) : null,
     images: p.images ?? [],
     mentionUsernames: p.mentionUsernames ?? [],

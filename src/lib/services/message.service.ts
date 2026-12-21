@@ -31,6 +31,7 @@ export interface MessageThread {
 export async function getConversationList(
   userId: string,
   limit: number = 50,
+  offset = 0,
 ): Promise<ConversationSummary[]> {
   const conversations = await prisma.conversation.findMany({
     where: {
@@ -53,7 +54,8 @@ export async function getConversationList(
         select: { content: true, createdAt: true, senderId: true },
       },
     },
-    orderBy: { lastAt: 'desc' },
+    orderBy: [{ lastAt: 'desc' }, { id: 'desc' }],
+    skip: offset,
     take: limit,
   })
 

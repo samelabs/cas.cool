@@ -2,8 +2,9 @@
 
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { t } from '@/lib/i18n'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { authReturnPath } from '@/lib/auth-return'
+import { AuthSwitchLink } from '@/components/AuthSwitchLink'
 import { Button } from '@/components/ui/Button'
 import { useAuth, useSite } from '@/components/Providers'
 import { useToast } from '@/components/ui/Toast'
@@ -28,6 +29,7 @@ export default function RegisterPage() {
   const [error, setError] = useState('')
 
   const [check, setCheck] = useState<CheckState>('idle')
+  const checkGeneration = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Track IME composition (Chinese/Japanese/Korean input methods).
@@ -44,6 +46,7 @@ export default function RegisterPage() {
   }, [])
 
   const checkUsername = (cleaned: string) => {
+    const generation = ++checkGeneration.current
     if (timer.current) clearTimeout(timer.current)
     if (cleaned.length < 3) {
       setCheck('idle')
@@ -53,13 +56,14 @@ export default function RegisterPage() {
     timer.current = setTimeout(async () => {
       try {
         const result = await get<{ available: boolean }>('/api/auth/check-username?username=' + encodeURIComponent(cleaned))
+        if (generation !== checkGeneration.current) return
         if (result.ok && result.data) {
           setCheck(result.data.available ? 'free' : 'taken')
         } else {
           setCheck('idle')
         }
       } catch {
-        setCheck('idle')
+        if (generation === checkGeneration.current) setCheck('idle')
       }
     }, 350)
   }
@@ -68,6 +72,9 @@ export default function RegisterPage() {
     if (composingRef.current) {
       // IME still composing — pass raw value through without sanitizing
       // so the input method isn't interrupted by React writeback.
+      checkGeneration.current++
+      if (timer.current) clearTimeout(timer.current)
+      setCheck('idle')
       setUsername(raw)
       return
     }
@@ -78,6 +85,7 @@ export default function RegisterPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    const next = authReturnPath(new URLSearchParams(window.location.search).get('next'))
     setError('')
 
     if (username.length < 3) return setError(t.auth.errUsernameShort)
@@ -96,7 +104,7 @@ export default function RegisterPage() {
       if (!result.ok) throw new Error(result.error || t.auth.errRegisterFailed)
       setAuthUser(result.data!.user)
       showToast(t.auth.welcomeTo(site.name), 'success', 2500)
-      router.push(`/u/${username}`)
+      router.push(next ?? `/u/${username}`)
       router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : t.errors.somethingWrong)
@@ -227,9 +235,9 @@ export default function RegisterPage() {
 
         <p className="text-center text-sm text-ink-faint">
           {t.auth.alreadyHaveAccount}{' '}
-          <Link href="/login" className="font-semibold text-brand hover:underline">
+          <AuthSwitchLink path="/login">
             {t.auth.signIn}
-          </Link>
+          </AuthSwitchLink>
         </p>
       </form>
     </div>

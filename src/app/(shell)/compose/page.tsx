@@ -1,4 +1,4 @@
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { t } from '@/lib/i18n'
 import { getCurrentUser } from '@/lib/auth'
 import PageHeader from '@/components/layout/PageHeader'
@@ -15,12 +15,17 @@ function isWithinEditWindow(createdAt: Date | string): boolean {
 export default async function ComposePage({
   searchParams,
 }: {
-  searchParams: Promise<{ quote?: string; edit?: string }>
+  searchParams: Promise<{ quote?: string | string[]; edit?: string | string[] }>
 }) {
-  const me = await getCurrentUser()
-  if (!me) redirect('/login')
-
   const { quote, edit } = await searchParams
+  // An invalid explicit edit/quote request is never ordinary composition.
+  if ((quote !== undefined && (typeof quote !== 'string' || !quote)) ||
+      (edit !== undefined && (typeof edit !== 'string' || !edit)) || (quote && edit)) notFound()
+  const me = await getCurrentUser()
+  if (!me) {
+    const next = edit ? `/compose?edit=${encodeURIComponent(edit)}` : quote ? `/compose?quote=${encodeURIComponent(quote)}` : '/compose'
+    redirect(`/login?next=${encodeURIComponent(next)}`)
+  }
 
   // --- Edit mode ---
   // Only the author can edit, and only within 60 minutes of creation.
@@ -29,13 +34,14 @@ export default async function ComposePage({
   if (edit) {
     const post = await getPostById(edit, me.id)
     if (!post || post.authorId !== me.id) redirect('/')
-    if (!isWithinEditWindow(post.createdAt)) redirect(`/p/${post.shortCode}`)
+    if (post.deletedAt || post.isPureRepost !== false || !isWithinEditWindow(post.createdAt)) redirect(`/p/${post.shortCode}`)
 
     return (
       <>
         <PageHeader title={t.compose.editPost} backHref={`/p/${post.shortCode ?? ''}`} />
         <div className="border-b border-line bg-brand-tint/30">
           <ComposeBox
+            key={post.id}
             autoFocus
             editPost={post}
           />
@@ -48,13 +54,16 @@ export default async function ComposePage({
   let quotePost = null
   if (quote) {
     quotePost = await getPostById(quote, me.id)
+    if (!quotePost) notFound()
+    if (quotePost.deletedAt) redirect(`/p/${quotePost.shortCode}`)
   }
 
   return (
     <>
-      <PageHeader title={quotePost ? t.compose.quotePost : t.compose.newPost} backHref="/" />
+      <PageHeader title={quotePost ? t.compose.quotePost : t.compose.newPost} backHref={quotePost ? `/p/${quotePost.shortCode}` : "/"} />
       <div className="border-b border-line bg-brand-tint/30">
         <ComposeBox
+          key={quotePost?.id ?? "new"}
           autoFocus
           quotePostId={quotePost?.id ?? null}
           quotePost={quotePost}

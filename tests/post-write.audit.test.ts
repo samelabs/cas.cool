@@ -86,6 +86,28 @@ describe('post-write failure and concurrency boundaries', () => {
     expect(row).toEqual({ content: '', deleted: true })
   })
 
+  it('keeps a quote with its target and requires text on both creation and edit', async () => {
+    const target = await seedPost('QuoteFlow')
+    const input = { parentId: null, quotePostId: target.id, images: [], casNumbers: null }
+    const result = await writes.createPost(actor, { ...input, content: 'Source context' })
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('Expected a quote')
+    expect(result.data.quotePostId).toBe(target.id)
+    const image = '/uploads/aaaaaaaa-0000-4000-8000-555555555555.webp'
+    const empty = await writes.createPost(actor, { ...input, content: ' ', images: [image] })
+    expect(empty).toMatchObject({ ok: false, error: { status: 400 } })
+    // Preserve an existing attachment, as a text-only API edit would.
+    await sql('UPDATE "Post" SET images=ARRAY[$2]::text[] WHERE id=$1', [result.data.id, image])
+    const edit = await writes.editPost(actor, result.data.shortCode!, { content: '', casNumbers: null })
+    expect(edit).toMatchObject({ ok: false, error: { status: 400 } })
+    const edited = await writes.editPost(actor, result.data.shortCode!, { content: 'Updated context', casNumbers: null })
+    expect(edited.ok).toBe(true)
+    const [saved] = await sql<{ content: string; quotePostId: string; images: string[] }>(
+      'SELECT content, "quotePostId", images FROM "Post" WHERE id=$1', [result.data.id],
+    )
+    expect(saved).toMatchObject({ content: 'Updated context', quotePostId: target.id, images: [image] })
+  })
+
   it('reply and quote notifications need no database lookup after the post commits', async () => {
     const original = await seedPost('audit_notify')
     // These are precisely the old post-commit lookups. Validation and all

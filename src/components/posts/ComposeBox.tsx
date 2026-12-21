@@ -12,7 +12,6 @@ import { extractCASNumber } from '@/lib/utils'
 import { postUrl } from '@/lib/shortCode'
 import { cn } from '@/lib/cn'
 import { maxPostLength, canUploadMedia } from '@/lib/permissions'
-import Link from 'next/link'
 import type { SafePost } from '@/lib/types'
 import { t } from '@/lib/i18n'
 import { post, patch, postForm } from '@/lib/api-client'
@@ -23,6 +22,9 @@ const MAX_IMAGES = 4
 export interface ComposeBoxProps {
   placeholder?: string
   onPosted?: (post: SafePost) => void
+  /** Full-screen mobile editor: header owns the same submit action. */
+  onCancel?: () => void
+  onSubmittingChange?: (submitting: boolean) => void
   compact?: boolean
   autoFocus?: boolean
   quotePostId?: string | null
@@ -36,6 +38,8 @@ export interface ComposeBoxProps {
 export function ComposeBox({
   placeholder = t.compose.placeholder,
   onPosted,
+  onCancel,
+  onSubmittingChange,
   compact = false,
   autoFocus = false,
   quotePostId = null,
@@ -51,7 +55,10 @@ export function ComposeBox({
   const [content, setContent] = useState(() => editPost?.content ?? '')
   const [images, setImages] = useState<File[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const submitLock = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const casButtonRef = useRef<HTMLButtonElement>(null)
 
   // Manually specified CAS numbers (via flask button)
   const [casNumbers, setCasNumbers] = useState<string[]>(() =>
@@ -80,9 +87,14 @@ export function ComposeBox({
   const remaining = charLimit - content.length
   const overLimit = remaining < 0
   const totalImages = existingImages.length + images.length
-  const empty = content.trim().length === 0 && totalImages === 0
-  const canSubmit = !empty && !overLimit && !submitting
+  const textRequired = Boolean(quotePostId || editPost?.quotePostId)
+  const empty = content.trim().length === 0 && (textRequired || totalImages === 0)
+  const canSubmit = !empty && !overLimit && !submitting && currentUser?.status === 'active'
   const mediaAllowed = canUploadMedia(currentUser)
+  const reportError = (message: string) => {
+    if (onCancel) setSubmitError(message)
+    else showToast(message, 'error')
+  }
 
 
   const onPickImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -90,12 +102,12 @@ export function ComposeBox({
     if (files.length === 0) return
     const room = MAX_IMAGES - totalImages
     if (room <= 0) {
-      showToast(t.compose.tooManyImages(MAX_IMAGES), 'error')
+      reportError(t.compose.tooManyImages(MAX_IMAGES))
       if (fileRef.current) fileRef.current.value = ''
       return
     }
     if (files.length > room) {
-      showToast(t.compose.imagesExceeded(room, MAX_IMAGES), 'error')
+      reportError(t.compose.imagesExceeded(room, MAX_IMAGES))
     }
     const toAdd = files.slice(0, room)
 
@@ -117,7 +129,7 @@ export function ComposeBox({
     const trimmed = casInput.trim()
     if (!trimmed) return
     if (!CAS_FORMAT.test(trimmed)) {
-      showToast(t.compose.casInvalid, 'error')
+      reportError(t.compose.casInvalid)
       return
     }
     if (!casNumbers.includes(trimmed)) {
@@ -146,8 +158,11 @@ export function ComposeBox({
       router.push('/login')
       return
     }
-    if (!canSubmit) return
+    if (!canSubmit || submitLock.current) return
+    submitLock.current = true
+    setSubmitError('')
     setSubmitting(true)
+    onSubmittingChange?.(true)
 
     // Combine manual CAS + auto-detected CAS (deduplicated)
     const allCas = [...new Set([...casNumbers, ...(detectedCAS ? [detectedCAS] : [])])]
@@ -206,9 +221,12 @@ export function ComposeBox({
         }
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t.errors.somethingWrong, 'error')
+      const message = err instanceof Error ? err.message : t.errors.somethingWrong
+      reportError(message)
     } finally {
+      submitLock.current = false
       setSubmitting(false)
+      onSubmittingChange?.(false)
     }
   }
 
@@ -221,26 +239,30 @@ export function ComposeBox({
   // All CAS chips: manually specified + auto-detected
   const allCasChips = [...new Set([...casNumbers, ...(detectedCAS ? [detectedCAS] : [])])]
 
-  return (
-    <div className={cn('w-full overflow-hidden p-4', compact && 'px-4 py-3')}>
+  const submitButton = (
+    <Button type="button" size={onCancel ? "md" : "sm"} loading={submitting}
+      disabled={!canSubmit} onClick={handleSubmit}>
+      {editPost ? t.compose.save : t.compose.post}
+    </Button>
+  )
+
+  const editor = (
+    <div className={cn('w-full overflow-hidden p-4', compact && 'px-4 py-3',
+      onCancel && 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+1rem)]')}>
       <div className="flex gap-3">
         {currentUser && !hideAvatar && (
-          <Link href={`/u/${currentUser.username}`} className="shrink-0">
-            <Avatar
-              src={currentUser.avatar}
-              name={currentUser.displayName || currentUser.username}
-              username={currentUser.username}
-              size="md"
-            />
-          </Link>
+          <Avatar src={currentUser.avatar} name={currentUser.displayName || currentUser.username}
+            username={currentUser.username} size="md"
+            href={onCancel ? undefined : `/u/${currentUser.username}`} className="shrink-0" />
         )}
 
         <div className="min-w-0 flex-1">
           <AutoResizeTextarea
             value={content}
-            onChange={(e) => setContent(e.target.value)}
+            onChange={(e) => { setContent(e.target.value); if (submitError) setSubmitError('') }}
+            readOnly={submitting}
             autoFocus={autoFocus}
-            minRows={compact ? 2 : 3}
+            minRows={onCancel ? 5 : compact ? 2 : 3}
             maxHeight={300}
             placeholder={placeholder}
             maxLength={charLimit + 50}
@@ -287,7 +309,15 @@ export function ComposeBox({
                 onChange={(e) => setCasInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') { e.preventDefault(); addCasNumber() }
-                  if (e.key === 'Escape') { setShowCasInput(false); setCasInput('') }
+                  if (e.key === 'Escape') {
+                    // Escape belongs to this nested editor first. Letting its
+                    // default action reach the native dialog cancels the draft.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setShowCasInput(false)
+                    setCasInput('')
+                    casButtonRef.current?.focus({ preventScroll: true })
+                  }
                 }}
                 placeholder={t.compose.casPlaceholder}
                 className="min-w-0 flex-1 rounded-lg bg-surface-hover px-3 py-1.5 font-mono text-base text-ink placeholder:text-ink-faint focus:bg-surface focus:outline-none"
@@ -381,6 +411,7 @@ export function ComposeBox({
               {/* Flask button — specify CAS number */}
               <button
                 type="button"
+                ref={casButtonRef}
                 onClick={() => setShowCasInput(!showCasInput)}
                 className={cn(
                   'rounded-full p-2 transition-colors hover:bg-brand-tint',
@@ -397,18 +428,24 @@ export function ComposeBox({
               </span>
             </div>
 
-            <Button
-              type="button"
-              size="sm"
-              loading={submitting}
-              disabled={!canSubmit}
-              onClick={handleSubmit}
-            >
-              {editPost ? t.compose.save : t.compose.post}
-            </Button>
+            {!onCancel && submitButton}
           </div>
         </div>
       </div>
+    </div>
+  )
+
+  if (!onCancel) return editor
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col">
+      <header className="relative flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
+        <button type="button" onClick={onCancel} disabled={submitting}
+          className="min-h-11 font-semibold text-brand-ink disabled:opacity-50">{t.common.cancel}</button>
+        <h2 id="mobile-compose-title" className="sr-only">{t.compose.newPost}</h2>
+        {submitButton}
+      </header>
+      {submitError && <p role="alert" className="shrink-0 border-b border-line bg-danger-tint px-4 py-2 text-sm text-danger">{submitError}</p>}
+      {editor}
     </div>
   )
 }

@@ -72,6 +72,8 @@ export interface CorePost {
   replyToUsername?: string | null
   content: string
   quotePostId: string | null
+  /** Real Repost relation identity, projected only for signed-in outer posts. */
+  isPureRepost?: boolean
   quotedPost?: CorePost | null
   images: string[]
   /**

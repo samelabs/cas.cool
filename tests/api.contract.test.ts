@@ -674,24 +674,35 @@ describe('search & pagination contracts', () => {
   })
 
   it('paginates the latest feed without duplicates or omissions when candidate count is less than window', async () => {
-    // There are ~15-20 posts in cascool_test.
-    // With take=10, fetchSize = min(10 * 5, 200) = 50.
-    // Total candidate count (~15) is strictly less than window (50).
-    const res1 = await api('/api/posts?tab=latest&take=10')
-    expect(res1.status).toBe(200)
-    const body1 = await json<{ posts: Array<{ id: string }>; nextCursor: string | null }>(res1)
-    expect(body1.posts.length).toBe(10)
-    // BUG in old code: candidates.length (15) < fetchSize (50) causes nextCursor to erroneously be null!
-    expect(body1.nextCursor).toBeTruthy()
+    // Give this case its own 15 distinct authors and root posts. The previous
+    // implicit fixture came from unrelated tests and failed when run alone.
+    const handles = Array.from({ length: 15 }, (_, i) => `latest_page_fixture_${i}`)
+    const now = Date.now()
+    try {
+      await db.prisma.user.createMany({ data: handles.map(id => ({
+        id, username: id, email: id + '@test.local', passwordHash: 'unused-fixture',
+      })) })
+      await db.prisma.post.createMany({ data: handles.map((authorId, i) => ({
+        authorId, content: 'Latest pagination fixture', createdAt: new Date(now + i),
+      })) })
+      const res1 = await api('/api/posts?tab=latest&take=10')
+      expect(res1.status).toBe(200)
+      const body1 = await json<{ posts: Array<{ id: string }>; nextCursor: string | null }>(res1)
+      expect(body1.posts.length).toBe(10)
+      // BUG in old code: candidates.length (15) < fetchSize (50) causes nextCursor to erroneously be null!
+      expect(body1.nextCursor).toBeTruthy()
 
-    const res2 = await api(`/api/posts?tab=latest&take=10&cursor=${encodeURIComponent(body1.nextCursor!)}`)
-    expect(res2.status).toBe(200)
-    const body2 = await json<{ posts: Array<{ id: string }>; nextCursor: string | null }>(res2)
-    expect(body2.posts.length).toBeGreaterThan(0)
+      const res2 = await api(`/api/posts?tab=latest&take=10&cursor=${encodeURIComponent(body1.nextCursor!)}`)
+      expect(res2.status).toBe(200)
+      const body2 = await json<{ posts: Array<{ id: string }>; nextCursor: string | null }>(res2)
+      expect(body2.posts.length).toBeGreaterThan(0)
 
-    const ids1 = new Set(body1.posts.map(p => p.id))
-    for (const p of body2.posts) {
-      expect(ids1.has(p.id), 'no post from page 1 may appear on page 2').toBe(false)
+      const ids1 = new Set(body1.posts.map(p => p.id))
+      for (const p of body2.posts) {
+        expect(ids1.has(p.id), 'no post from page 1 may appear on page 2').toBe(false)
+      }
+    } finally {
+      await db.prisma.user.deleteMany({ where: { id: { in: handles } } })
     }
   })
 })

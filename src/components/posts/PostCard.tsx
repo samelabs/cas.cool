@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, memo } from 'react'
+import { useMemo, useState, useSyncExternalStore, memo } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { Avatar } from '@/components/ui/Avatar'
@@ -14,6 +14,7 @@ import { MENTION_RE } from '@/lib/mentions'
 import type { SafePost } from '@/lib/types'
 import type { ReactNode } from 'react'
 import { t } from '@/lib/i18n'
+import { useRenderEpoch } from '@/components/Providers'
 
 // Lazy-load ImageModal — only needed when user clicks an image.
 // Saves ~175 lines of JS from the initial bundle for every post card.
@@ -188,6 +189,19 @@ export function ImagesGrid({
   )
 }
 
+const subscribeToHydration = () => () => {}
+const hydratedSnapshot = () => true
+const initialSnapshot = () => false
+
+/** Only a time label re-renders after hydration; the memoized card and its
+ * heavy content tree do not. No timers, polls or viewer-specific queries. */
+function CardTimestamp({ date, edited = false }: { date: Date | string; edited?: boolean }) {
+  const epoch = useRenderEpoch()
+  const local = useSyncExternalStore(subscribeToHydration, hydratedSnapshot, initialSnapshot)
+  const label = timeAgo(date, local ? undefined : epoch)
+  return edited ? t.common.editedAt(label) : label
+}
+
 export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, onDeleted, variant = 'feed' }: PostCardProps) {
   const author = post.author
   const displayName = author.displayName || author.username
@@ -266,7 +280,7 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
               <>
                 <span className="text-ink-faint">·</span>
                 <span className="text-ink-muted">
-                  {timeAgo(post.createdAt)}
+                  <CardTimestamp date={post.createdAt} />
                 </span>
               </>
             )}
@@ -297,9 +311,10 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
               {t.postCard.replyingTo}{' '}
               <Link
                 href={`/u/${replyingTo ?? post.replyToUsername}`}
+                prefetch={false}
                 className="relative z-10 text-brand hover:underline"
               >
-                @{replyingTo ?? post.replyToUsername}
+                {`@${replyingTo ?? post.replyToUsername}`}
               </Link>
             </p>
           )}
@@ -327,7 +342,7 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
 
           {post.editedAt && (
             <p className="mt-0.5 text-xs text-ink-faint">
-              {t.common.editedAt(timeAgo(post.editedAt))}
+              <CardTimestamp date={post.editedAt} edited />
             </p>
           )}
 
@@ -374,7 +389,7 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
                 {post.quotedPost.author.verificationStatus === 'verified' && <VerifiedBadge className="h-3.5 w-3.5 text-brand" />}
                 <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 text-ink-faint hover:underline">@{post.quotedPost.author.username}</Link>
                 <span className="text-ink-faint">·</span>
-                <span className="text-ink-faint">{timeAgo(post.quotedPost.createdAt)}</span>
+                <span className="text-ink-faint"><CardTimestamp date={post.quotedPost.createdAt} /></span>
               </div>
               {post.quotedPost.content && (
                 <p className="mt-1 whitespace-pre-wrap break-words text-base leading-relaxed text-ink-muted">

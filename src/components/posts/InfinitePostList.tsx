@@ -51,12 +51,13 @@ export interface InfinitePostListProps {
 function InfinitePostListInner({
   basePath,
   initialPosts,
+  initialNextCursor,
   emptyMessage = t.feed.noPostsYet,
   variant = 'feed',
   replyingTo,
   hideEmpty = false,
   onReady,
-}: Omit<InfinitePostListProps, 'initialNextCursor'>) {
+}: InfinitePostListProps) {
   const getKey = useCallback(
     (pageIndex: number, prevPage: Page | null): string | null => {
       if (pageIndex === 0) return basePath
@@ -124,15 +125,33 @@ function InfinitePostListInner({
   const lastPage = data?.[data.length - 1]
   const MAX_PAGES = 50 // 1000 posts — prevents unbounded DOM growth
   const reachingEnd =
-    (!!lastPage && lastPage.nextCursor === null && (data?.length ?? 0) > 0) ||
+    (lastPage ? lastPage.nextCursor === null : initialNextCursor === null) ||
     (data?.length ?? 0) >= MAX_PAGES
   const isLoadingMore = isValidating && size > 0 && (data?.length ?? 0) < size && (data?.length ?? 0) > 0
+
+  // Match the timeline's single continuation guard: button and observer
+  // can fire before React commits the isValidating update.
+  const paginationInFlight = useRef(false)
+  const loadMore = useCallback(async () => {
+    if (reachingEnd || error || isValidating || paginationInFlight.current) return
+    paginationInFlight.current = true
+    try { await setSize(s => s + 1) }
+    catch { /* SWR keeps the existing pages and exposes its error. */ }
+    finally { paginationInFlight.current = false }
+  }, [reachingEnd, error, isValidating, setSize])
+  const retry = useCallback(async () => {
+    if (isValidating || paginationInFlight.current) return
+    paginationInFlight.current = true
+    try { await mutate() }
+    catch { /* The same retry action remains available. */ }
+    finally { paginationInFlight.current = false }
+  }, [isValidating, mutate])
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   const hasLeftViewportRef = useRef(false)
   useEffect(() => {
     const el = sentinelRef.current
-    if (!el || reachingEnd) return
+    if (!el || reachingEnd || error || isValidating) return
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -140,7 +159,8 @@ function InfinitePostListInner({
         if (!entry) return
         if (entry.isIntersecting) {
           if (hasLeftViewportRef.current) {
-            setSize((s) => s + 1)
+            hasLeftViewportRef.current = false
+            void loadMore()
           }
         } else {
           hasLeftViewportRef.current = true
@@ -150,9 +170,9 @@ function InfinitePostListInner({
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [setSize, reachingEnd])
+  }, [loadMore, reachingEnd, error, isValidating])
 
-  if (posts.length === 0 && !isValidating) {
+  if (posts.length === 0 && !isValidating && !error && reachingEnd) {
     if (hideEmpty) return null
     return (
       <div className="flex flex-col items-center px-4 py-16 text-center text-ink-muted">
@@ -192,9 +212,18 @@ function InfinitePostListInner({
         </div>
       )}
 
+      {!reachingEnd && !error && !isLoadingMore && (
+        <button type="button" className="w-full py-4 text-sm font-medium text-brand-ink hover:bg-surface-hover disabled:opacity-60" onClick={loadMore} disabled={isValidating}>
+          {t.feed.loadMore}
+        </button>
+      )}
+
       {error && (
         <div className="py-6 text-center text-sm text-danger">
-          {t.feed.failedToLoad}
+          <p role="alert">{t.feed.failedToLoad}</p>
+          <button type="button" className="mt-2 text-brand-ink hover:underline" onClick={retry} disabled={isValidating}>
+            {t.common.retry}
+          </button>
         </div>
       )}
     </>

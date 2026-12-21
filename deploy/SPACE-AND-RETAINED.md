@@ -59,8 +59,12 @@ No legacy directory or unchecked build is promoted just because it is present.
 If credentials, settings, schema or artifact evidence differ, stop and verify
 them; do not overwrite the retained build to make admission pass.
 
-Both modes use the same exact-SHA CI gate, PM2 re-registration and direct
-origin homepage, posts API, MCP, database and BUILD_ID probes. The reused
+Both modes pin the exact SHA. A new build requires the successful push to
+`main` in the repository's `ci.yml` workflow and its current successful
+`checks` job. Retained rollback preserves its pre-existing exact-SHA
+check-run and artifact acceptance requirements. Both use the same PM2
+re-registration and direct origin homepage, posts API, MCP, database and
+BUILD_ID probes. The reused
 build's original manifest is kept; the switch and its result are entered in
 the existing shared deployment ledger. The executor does not clear an
 operator's pre-existing maintenance flag. Check public routing separately;

@@ -250,8 +250,13 @@ describe('dry-run / preflight has no production side effects', () => {
 describe('release preparation matches the live deployment shape', () => {
   it('stages .env copy, shared uploads symlinks and logs dir before build', async () => {
     const s = makeIo()
+    s.io.fetchCheckRuns = async (_sha: string, mode: { retained: boolean }) => {
+      expect(mode.retained).toBe(false)
+      return GOOD_CHECK.map((check) => ({ ...check, workflowRunId: 123, workflowRunAttempt: 2 }))
+    }
     const result = await deploy(opts, s.io)
     expect(result.ok).toBe(true)
+    expect(result.manifest).toMatchObject({ workflowRunId: 123, workflowRunAttempt: 2 })
     const prep = s.calls.find((c) => c.startsWith('cp -p ') && c.includes('/.env'))
     expect(prep).toContain(`cp -p ${root}/releases/aaaaaaa/.env ${root}/releases/bbbbbbb/.env`)
     // prep is one chained command; assert on its parts
@@ -320,6 +325,18 @@ describe('deploy failure containment', () => {
     const err = await refuse(deploy({ ...opts, withMaintenance: true }, s.io))
     expect(err.code).toBe('WRITE_STOP_FAILED')
     expect(s.calls).not.toContainEqual(expect.stringContaining('prisma migrate deploy'))
+  })
+
+  it('a broken write-stop probe never authorizes migration and restores the old release', async () => {
+    const s = makeIo()
+    s.controls.migrationDiff = ['prisma/migrations/20261112_drop/migration.sql']
+    s.controls.destructiveSql = true
+    s.io.appDbConnections = async () => { throw new Error('psql failed') }
+    const err = await refuse(deploy({ ...opts, withMaintenance: true }, s.io))
+    expect(err.code).toBe('WRITE_STOP_FAILED')
+    expect(s.calls).not.toContainEqual(expect.stringContaining('prisma migrate deploy'))
+    expect(s.calls.filter((c) => c.startsWith('RESTART-APP')).at(-1)).toBe(`RESTART-APP ${root}/releases/aaaaaaa`)
+    expect(await exists(`${root}/shared/maintenance.flag`)).toBe(false)
   })
 
   it('a pre-switch window failure restores the current app and clears the flag', async () => {
@@ -647,6 +664,10 @@ describe('verified retained switches', () => {
     s.io.diskFreeMb = async () => 512
     s.io.releaseSizeMiB = async () => { throw new Error('must not size a quiet switch as a build') }
     expect((await refuse(preflight(opts, s.io))).code).toBe('RELEASE_ALREADY_EXISTS')
+    s.io.fetchCheckRuns = async (_sha: string, mode: { retained: boolean }) => {
+      expect(mode.retained).toBe(true)
+      return GOOD_CHECK
+    }
     const result = await deploy({ ...opts, reuseBuilt: true }, s.io)
     expect(result.manifest).toMatchObject({ mode: 'retained', buildId: 'retained-build', acceptance: { ok: true } })
     expect(s.calls).toContain(`RESTART-APP ${dir}`)

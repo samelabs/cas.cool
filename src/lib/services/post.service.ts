@@ -27,19 +27,22 @@ export interface FeedPage {
   nextCursor: string | null
 }
 
-export interface TimelineQuery extends Omit<CoreTimelineQuery, 'postWhere'> {
+export interface TimelineQuery extends Omit<CoreTimelineQuery, 'postWhere' | 'includeReplies'> {
   /** Posts tagged with this CAS number (CAS pages — Latest selection only). */
   cas?: string
+  /** Explicit CAS discussion list; old CAS feed combinations remain root-only. */
+  casDiscussion?: boolean
 }
 
 // ─── Timeline / Feed ──────────────────────────────────────────
 
 export async function getTimelinePage(params: TimelineQuery): Promise<FeedPage> {
-  const { cas, ...coreParams } = params
+  const { cas, casDiscussion, ...coreParams } = params
   // The product predicate is relevant to the CAS page's Latest list;
   // Following and For You keep their own selection semantics.
   const page = await getCoreTimelinePage({
     ...coreParams,
+    includeReplies: !!(casDiscussion && cas && params.tab === "latest"),
     postWhere: cas && params.tab === 'latest' ? chemicalPostWhere(cas) : undefined,
   })
   return { posts: await attachPostChemicals(page.posts), nextCursor: page.nextCursor }

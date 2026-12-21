@@ -26,6 +26,14 @@ export interface PublicSiteConfig {
   tagline: string
 }
 const SiteContext = createContext<PublicSiteConfig | null>(null)
+const RenderEpochContext = createContext<number | null>(null)
+
+/** One server-render epoch for feed-card timestamps, not a running clock. */
+export function useRenderEpoch(): number {
+  const epoch = useContext(RenderEpochContext)
+  if (epoch === null) throw new Error('Render epoch is required.')
+  return epoch
+}
 
 export function useSite(): PublicSiteConfig {
   const site = useContext(SiteContext)
@@ -99,17 +107,20 @@ function AuthProvider({
 export interface ProvidersProps {
   currentUser: SafeUser | null
   site: PublicSiteConfig
+  renderedAt: number
   children: ReactNode
 }
 
-export default function Providers({ currentUser, site, children }: ProvidersProps) {
+export default function Providers({ currentUser, site, renderedAt, children }: ProvidersProps) {
   return (
     <SiteContext.Provider value={site}>
-      <ToastProvider>
-        <ReportProvider>
-          <AuthProvider currentUser={currentUser}>{children}</AuthProvider>
-        </ReportProvider>
-      </ToastProvider>
+      <RenderEpochContext.Provider value={renderedAt}>
+        <ToastProvider>
+          <ReportProvider>
+            <AuthProvider currentUser={currentUser}>{children}</AuthProvider>
+          </ReportProvider>
+        </ToastProvider>
+      </RenderEpochContext.Provider>
     </SiteContext.Provider>
   )
 }

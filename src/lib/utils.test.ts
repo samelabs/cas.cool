@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { extractCASNumber, formatNumber, jsonLdScript, sanitizeUsername, timeAgo } from './utils'
 
 describe('extractCASNumber', () => {
@@ -42,6 +42,40 @@ describe('formatNumber', () => {
 })
 
 describe('timeAgo', () => {
+  it('preserves native archive labels, year boundaries and invalid-date behavior', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 8, 21, 12))
+      for (const date of [new Date(2026, 5, 4, 0, 1), new Date(2025, 11, 31, 23, 59)]) {
+        const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+        if (date.getFullYear() !== 2026) options.year = 'numeric'
+        expect(timeAgo(date)).toBe(date.toLocaleDateString('en-US', options))
+        expect(timeAgo(date.toISOString())).toBe(timeAgo(date))
+      }
+      expect(timeAgo('invalid')).toBe(new Date(NaN).toLocaleDateString('en-US'))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps one serialized initial epoch and UTC boundary independent of the live clock', () => {
+    vi.useFakeTimers()
+    try {
+      const epoch = Date.UTC(2026, 0, 1, 0, 1)
+      const recent = new Date(epoch - 119_000)
+      const archived = new Date(Date.UTC(2025, 11, 31, 23, 30))
+      const first = timeAgo(recent, epoch)
+      expect(first).toBe('1m')
+      vi.setSystemTime(epoch + 181_000)
+      expect(timeAgo(recent, epoch)).toBe(first)
+      expect(timeAgo(recent)).toBe('5m')
+      const nextYear = Date.UTC(2026, 0, 10, 12)
+      expect(timeAgo(archived, nextYear)).toBe('Dec 31, 2025')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('returns relative time tokens from i18n dictionary', () => {
     const now = new Date()
     expect(timeAgo(now)).toBe('now')

@@ -24,7 +24,9 @@ record are required.
    matching entry in `CHANGELOG.md`. From the release branch,
    `npm version "$RELEASE_VERSION" --no-git-tag-version` updates the npm
    manifests without creating a commit or tag. Check the remaining version
-   fields and changelog manually. Document user-visible changes, any schema
+   fields and changelog, then run `node scripts/release/version-check.mjs`.
+   This same consistency check runs at the start of CI and does not choose
+   or change a version. Document user-visible changes, any schema
    change, the migration rehearsal and the rollback constraints. Do not
    change version files for an ordinary fix or restart.
 4. After review and merge, fetch again and pin the exact final `origin/main`
@@ -34,7 +36,11 @@ record are required.
    `main`, not on tag pushes. The `checks` job installs locked dependencies,
    generates Prisma, lints, type-checks, migrates an isolated PostgreSQL
    service, builds and runs tests. A PR check or green run on an older commit
-   is not a substitute. List the actual push run for the pinned commit with:
+   is not a substitute. New-build admission verifies the official `ci.yml`
+   main-push run and its exact successful attempt/job through the public
+   GitHub Actions API (no deployment token needed). The workflow run ID
+   and attempt are included in the release manifest. List the actual
+   push run for the pinned commit with:
 
    ```bash
    gh run list --workflow ci.yml --branch main --event push --commit "$SHA" --limit 5
@@ -171,6 +177,10 @@ manifest holds origin acceptance; it is not proof of external acceptance.
   If retained admission fails, inspect the missing evidence and do not start
   an unverified artifact manually. A normal rebuild is subject to the usual
   exact-SHA gates and cannot overwrite an existing release directory.
+  The verified retained path keeps the existing exact-SHA successful
+  `checks` gate and requires the previously accepted manifest, matching
+  BUILD_ID, runtime files, shared media and identical database schema/head;
+  it never admits a new build based on a generic check result.
   An incompatible or partly applied migration requires the agreed database
   recovery plan; do not reopen writes on an incompatible build. Repeat origin and public checks and record the
   restored SHA and reason. Leave the Git history and published tag intact.

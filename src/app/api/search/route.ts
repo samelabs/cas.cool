@@ -18,6 +18,8 @@ import { checkRateLimit } from '@/lib/rate-limit'
 import { canSearch } from '@/lib/permissions'
 import { searchPostsAfterCursor } from '@/lib/services/search.service'
 
+const PRIVATE_SEARCH = { headers: { 'Cache-Control': 'private, no-store' } }
+
 export async function GET(request: NextRequest) {
   const identity = await resolveIdentity()
   const limited = checkRateLimit(identity, 'read')
@@ -25,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   // Search permission gate — mirrors explore page SSR (canSearch).
   if (!canSearch(identity.user)) {
-    return Response.json({ posts: [], nextCursor: null })
+    return Response.json({ posts: [], nextCursor: null }, PRIVATE_SEARCH)
   }
 
   const sp = request.nextUrl.searchParams
@@ -36,5 +38,5 @@ export async function GET(request: NextRequest) {
 
   const page = await searchPostsAfterCursor(q, identity.user?.id ?? null, cursor, take)
 
-  return Response.json({ posts: page.posts, nextCursor: page.nextCursor })
+  return Response.json({ posts: page.posts, nextCursor: page.nextCursor }, PRIVATE_SEARCH)
 }
