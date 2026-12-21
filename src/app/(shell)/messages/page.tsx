@@ -1,3 +1,4 @@
+import { MAX_PRIVATE_PAGE, normalizePrivatePage } from '@/lib/pagination'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { t } from '@/lib/i18n'
@@ -15,9 +16,9 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
 
   // Fetch conversations + participants + last message + unread counts
   // (all handled by the service — no N+1 queries).
-  const page = Math.max(1, parseInt((await searchParams).page ?? "1", 10) || 1)
+  const page = normalizePrivatePage((await searchParams).page)
   const conversations = await getConversationList(me.id, 51, (page - 1) * 50)
-  const hasNext = conversations.length > 50
+  const hasNext = page < MAX_PRIVATE_PAGE && conversations.length > 50
 
   // Map to the ConversationItem shape expected by ConversationList.
   const items = conversations.slice(0, 50).map((c) => ({

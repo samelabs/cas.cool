@@ -6,6 +6,7 @@
  */
 
 import { NextRequest } from 'next/server'
+import { MAX_PRIVATE_PAGE, normalizePrivatePage } from '@/lib/pagination'
 import { requireAdmin } from '@/lib/api-auth'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { prisma } from '@/lib/db'
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   const sp = request.nextUrl.searchParams
   const filterStatus = sp.get('status') || 'PENDING'
-  const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1)
+  const page = normalizePrivatePage(sp.get('page'))
 
   const [reports, pendingCount] = await Promise.all([
     prisma.report.findMany({
@@ -43,5 +44,5 @@ export async function GET(request: NextRequest) {
     prisma.report.count({ where: { status: 'PENDING' } }),
   ])
 
-  return Response.json({ reports: reports.slice(0, 50), pendingCount, hasNext: reports.length > 50 })
+  return Response.json({ reports: reports.slice(0, 50), pendingCount, hasNext: page < MAX_PRIVATE_PAGE && reports.length > 50 })
 }

@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   const q = (sp.get('q') ?? '').trim()
   const cursor = sp.get('cursor')
   const takeRaw = Number(sp.get('take'))
-  const take = Number.isFinite(takeRaw) && takeRaw > 0 ? Math.min(takeRaw, 100) : 20
+  const take = Number.isFinite(takeRaw) && takeRaw > 0 ? Math.min(Math.max(1, Math.trunc(takeRaw)), 100) : 20
 
   // All filters are pushed down to the DB — the previous post-fetch
   // in-memory username filter silently dropped matches beyond the first

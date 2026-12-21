@@ -6,6 +6,7 @@
  */
 
 import { NextRequest } from 'next/server'
+import { MAX_PRIVATE_PAGE, normalizePrivatePage } from '@/lib/pagination'
 import { requireAdmin } from '@/lib/api-auth'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { prisma } from '@/lib/db'
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams
   const q = (sp.get('q') ?? '').trim()
   const status = sp.get('status') ?? undefined
-  const page = Math.max(1, parseInt(sp.get('page') ?? '1', 10) || 1)
+  const page = normalizePrivatePage(sp.get('page'))
   const pageSize = 50
 
   const where: Record<string, unknown> = {}
@@ -42,5 +43,5 @@ export async function GET(request: NextRequest) {
     prisma.user.count({ where }),
   ])
 
-  return Response.json({ users, total, page, pageSize })
+  return Response.json({ users, total, page, pageSize, hasNext: page < MAX_PRIVATE_PAGE && page * pageSize < total })
 }

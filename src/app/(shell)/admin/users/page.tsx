@@ -51,9 +51,9 @@ export default function AdminUsersPage() {
   const [acting, setActing] = useState<string | null>(null)
 
   const query = searchQuery || statusFilter ? usersUrl(searchQuery, statusFilter, page) : null
-  const { data, error, isLoading: loading, mutate } = useSWR<{ users: AdminUser[]; total: number; pageSize: number }>(query, swrFetcher)
+  const { data, error, isLoading: loading, mutate } = useSWR<{ users: AdminUser[]; total: number; pageSize: number; hasNext: boolean }>(query, swrFetcher)
   const users = data?.users ?? []
-  const hasNext = !!data && page * data.pageSize < data.total
+  const hasNext = data?.hasNext === true
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
