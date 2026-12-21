@@ -6,6 +6,29 @@ versioned releases; a restart or redeploy of the same version does not create
 a new release. See the [release runbook](deploy/RELEASE.md) for versioning,
 tagging and deployment.
 
+## [1.2.3] — 2026-12-21
+
+- On mobile, the feed shows a floating publish button and a full-screen
+  composer. Cancelling returns to the same scroll position; desktop keeps
+  the inline composer. Thread replies show their direct recipient and a
+  visible input. Browser and installed app icons share one flask drawing.
+- Profile, discovery and CAS pages start with ten posts and continue on
+  demand; the home timeline retains its original size and ranking. Public
+  links avoid speculative login and detail requests. Archived feed cards
+  reuse calendar formatters on the server. A shared render time keeps the
+  feed from rebuilding if a minute or date boundary changes before the
+  browser becomes interactive. See [paired measurements](docs/FEED-PERF.md).
+- CAS discussions include tagged replies; the existing CAS root-post API
+  filter is unchanged. Search shows real follow state, separates posts from
+  optional suggestions, and keeps personalized responses private.
+- Login returns to the intended page, missing quote targets cannot produce
+  standalone posts, and private messages and admin queues can be paged.
+- New builds require the successful main-push CI run for their exact SHA.
+  CI checks version consistency; a failed writer probe cannot authorize a
+  migration. No new database migration, schema change or media move. The
+  previous accepted build remains eligible for same-schema rollback after
+  its normal retained-artifact checks.
+
 ## [1.2.2] — 2026-12-20
 
 - Sign-out post details avoid viewer-only queries. Anonymous detail renders
