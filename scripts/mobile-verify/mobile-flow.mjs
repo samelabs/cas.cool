@@ -1,0 +1,66 @@
+/** Drive the real mobile scroll surface and publish dialog, while keeping
+ * a desktop fallback for diagnostic runs on larger viewports. */
+export function scrollY(page) {
+  return page.evaluate(() => window.matchMedia('(max-width: 767px)').matches
+    ? document.getElementById('feed-scroller')?.scrollTop ?? 0 : window.scrollY)
+}
+
+export function scrollToY(page, top) {
+  return page.evaluate((top) => {
+    const mobile = window.matchMedia('(max-width: 767px)').matches
+    const feed = mobile ? document.getElementById('feed-scroller') : null
+    if (feed) feed.scrollTo({ top, behavior: 'instant' })
+    else window.scrollTo({ top, behavior: 'instant' })
+  }, top)
+}
+
+export function scrollToEnd(page) {
+  return page.evaluate(() => {
+    const mobile = window.matchMedia('(max-width: 767px)').matches
+    const feed = mobile ? document.getElementById('feed-scroller') : null
+    if (feed) feed.scrollTo({ top: feed.scrollHeight, behavior: 'instant' })
+    else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  })
+}
+
+export async function openComposer(page) {
+  const mobile = await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches)
+  if (!mobile) return page.locator('main')
+  await page.getByRole('button', { name: 'New post', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'New Post', exact: true })
+  await dialog.locator('textarea').waitFor()
+  return dialog
+}
+
+export async function verifyComposerCancel(page) {
+  const mobile = await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches)
+  if (!mobile) return null
+  await scrollToY(page, 600)
+  await page.waitForTimeout(300)
+  const before = await scrollY(page)
+  const url = page.url()
+  const dialog = await openComposer(page)
+  const nativeModal = await dialog.evaluate((el) => el.matches(':modal'))
+  await dialog.locator('textarea').fill('Temporary draft to discard')
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+  const after = await scrollY(page)
+  const focusRestored = await page.getByRole('button', { name: 'New post', exact: true })
+    .evaluate((el) => document.activeElement === el)
+  const reopened = await openComposer(page)
+  const cleared = await reopened.locator('textarea').inputValue() === ''
+  // Keep the reopened editor for the actual publish phase.
+  return { editor: reopened, nativeModal, before, after, focusRestored, cleared, sameUrl: page.url() === url }
+}
+
+export async function publishFromComposer(page, editor, text) {
+  await editor.locator('textarea:visible').fill(text)
+  const write = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/posts')
+  await editor.getByRole('button', { name: 'Post', exact: true }).click()
+  const response = await write
+  if (response.ok() && await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches)) {
+    await editor.waitFor({ state: 'detached' })
+  }
+  return response.status()
+}

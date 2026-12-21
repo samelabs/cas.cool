@@ -38,6 +38,7 @@
  *  F. CLS (Chromium only): load + pagination + pull-to-refresh gestures.
  */
 import { chromium, webkit } from 'playwright'
+import { scrollY, scrollToY, openComposer, verifyComposerCancel, publishFromComposer } from './mobile-flow.mjs'
 
 const BASE = process.env.BASE ?? 'https://127.0.0.1:8443'
 const VIEWER = { id: 'bview@local.test', password: 'password-123' }
@@ -65,7 +66,7 @@ async function scrollToPages(page, minCards) {
   for (let i = 0; i < 60; i++) {
     const n = await countCards(page)
     if (n >= minCards) return n
-    await page.evaluate(() => window.scrollBy(0, 1200))
+    await scrollToY(page, (await scrollY(page)) + 1200)
     await page.waitForTimeout(450)
   }
   return countCards(page)
@@ -152,9 +153,9 @@ async function runEngine(engineName, engine) {
 
   // Pin an exact leave position; the detail target must already be in
   // view there, so Playwright's click does not auto-scroll past it.
-  await page.evaluate(() => window.scrollTo(0, 6000))
+  await scrollToY(page, 6000)
   await page.waitForTimeout(600)
-  const y1 = await page.evaluate(() => window.scrollY)
+  const y1 = await scrollY(page)
   const links1 = await cardLinks(page)
   check('A2 scrolled deep (position recorded)', y1 > 1500, `scrollY=${Math.round(y1)}`)
 
@@ -182,7 +183,7 @@ async function runEngine(engineName, engine) {
   await page.waitForSelector('main article', { timeout: 15000 })
   await page.waitForTimeout(1500)
   const n2 = await countCards(page)
-  const y2 = await page.evaluate(() => window.scrollY)
+  const y2 = await scrollY(page)
   const links2 = await cardLinks(page)
   check('A4 pages restored after back (no first-page-only)', n2 >= n1, `cards=${n2}/${n1}`)
   const sameSeq = JSON.stringify(links1.slice(0, n1 - 5)) === JSON.stringify(links2.slice(0, n1 - 5))
@@ -221,8 +222,16 @@ async function runEngine(engineName, engine) {
   await page.getByRole('button', { name: 'Latest', exact: true }).click()
   await page.waitForTimeout(800)
   const marker = `fresh post ${Date.now().toString(36)}`
-  await page.fill('main textarea', marker)
-  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  const cancellation = await verifyComposerCancel(page)
+  if (cancellation) {
+    check('C0 composer is a native modal and Cancel preserves feed/focus',
+      cancellation.nativeModal && cancellation.sameUrl && cancellation.focusRestored &&
+      cancellation.cleared && cancellation.before > 0 && Math.abs(cancellation.after - cancellation.before) <= 120,
+      `scroll=${cancellation.before}/${cancellation.after}`)
+  }
+  const editor = cancellation?.editor ?? await openComposer(page)
+  const postStatus = await publishFromComposer(page, editor, marker)
+  check('C0b publish returns 201', postStatus === 201, `status=${postStatus}`)
   await page.waitForTimeout(1500)
   const firstCardText = await page.locator('main article').first().innerText()
   console.log(`    [dbg] marker=${marker} first=${firstCardText.slice(0, 60).replaceAll('\n', ' ')}`)
@@ -247,7 +256,7 @@ async function runEngine(engineName, engine) {
   await login(page, OTHER)
   await page.waitForTimeout(1500)
   const afterSwitchCards = await countCards(page)
-  const yAfterSwitch = await page.evaluate(() => window.scrollY)
+  const yAfterSwitch = await scrollY(page)
   check(
     'E1 identity switch cleared previous identity’s pages',
     afterSwitchCards <= 21 && yAfterSwitch < 400,
@@ -293,7 +302,7 @@ async function runPullCLS() {
     }
   })
   await login(page, VIEWER)
-  await page.evaluate(() => window.scrollTo(0, 0))
+  await scrollToY(page, 0)
   await page.waitForTimeout(800)
 
   const refreshReqs = []
