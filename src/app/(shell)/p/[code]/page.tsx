@@ -155,7 +155,7 @@ export default async function ShortPostPage({
           dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
         />
       )}
-      <PageHeader title={t.common.post} backHref="/" />
+      <PageHeader title={t.common.post} publicBack />
 
       <PostDetailClient
         postId={post.id}

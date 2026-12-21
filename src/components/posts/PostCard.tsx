@@ -300,7 +300,7 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
                 prefetch={false}
                 className="relative z-10 text-brand hover:underline"
               >
-                @{replyingTo ?? post.replyToUsername}
+                {`@${replyingTo ?? post.replyToUsername}`}
               </Link>
             </p>
           )}

@@ -143,7 +143,7 @@ export default async function CASPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      <PageHeader title={`CAS ${decoded}`} heading={false} />
+      <PageHeader title={`CAS ${decoded}`} heading={false} publicBack />
 
       {/* Hero: identity, structure, core properties, aliases — all from the
           stock import; renders identically whether or not posts exist. */}

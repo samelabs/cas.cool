@@ -64,7 +64,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
           <Avatar src={author.avatar} name={displayName} username={author.username} size="md" className="opacity-50" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-ink-muted">{displayName}</p>
-            <p className="text-sm text-ink-faint">@{author.username}</p>
+            <p className="text-sm text-ink-faint">{`@${author.username}`}</p>
             <p className="mt-2 text-base italic leading-relaxed text-ink-faint">
               {t.postCard.deleted}
             </p>
@@ -99,7 +99,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
             {author.verificationStatus === 'verified' && <VerifiedBadge className="h-4 w-4 text-brand shrink-0" />}
           </div>
           <Link href={`/u/${author.username}`} prefetch={false} className="text-sm text-ink-muted hover:underline">
-            @{author.username}
+            {`@${author.username}`}
           </Link>
         </div>
 
@@ -116,7 +116,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
         <p className="mt-3 text-sm text-ink-muted">
           {t.postCard.replyingTo}{' '}
           <Link href={`/u/${post.replyToUsername}`} prefetch={false} className="font-medium text-brand-ink hover:underline">
-            @{post.replyToUsername}
+            {`@${post.replyToUsername}`}
           </Link>
         </p>
       )}
@@ -174,7 +174,7 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
                 <Avatar src={post.quotedPost.author.avatar} name={post.quotedPost.author.displayName || post.quotedPost.author.username} username={post.quotedPost.author.username} size="sm" className="shrink-0" />
                 <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 min-w-0 truncate font-semibold text-ink hover:underline">{post.quotedPost.author.displayName || post.quotedPost.author.username}</Link>
                 {post.quotedPost.author.verificationStatus === 'verified' && <VerifiedBadge className="h-3.5 w-3.5 text-brand" />}
-                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 text-ink-faint hover:underline">@{post.quotedPost.author.username}</Link>
+                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 text-ink-faint hover:underline">{`@${post.quotedPost.author.username}`}</Link>
               </div>
               {post.quotedPost.content && (
                 <p className="mt-1 whitespace-pre-wrap break-words text-base leading-relaxed text-ink-muted">

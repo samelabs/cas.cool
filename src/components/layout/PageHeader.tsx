@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import PublicBackLink from '@/components/layout/PublicBackLink'
 import { t } from '@/lib/i18n'
 import type { ReactNode } from 'react'
 
@@ -6,6 +7,7 @@ export interface PageHeaderProps {
   title: ReactNode
   subtitle?: string
   backHref?: string
+  publicBack?: boolean
   children?: ReactNode
   right?: ReactNode
   /** Render the title as a div instead of h1 — for pages that provide
@@ -35,6 +37,7 @@ export default function PageHeader({
   title,
   subtitle,
   backHref,
+  publicBack = false,
   children,
   right,
   heading = true,
@@ -42,7 +45,11 @@ export default function PageHeader({
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-surface/80 backdrop-blur-md">
       <div className="relative flex items-center gap-4 px-4 h-[53px]">
-        {backHref && (
+        {publicBack ? (
+          <PublicBackLink className="grid place-items-center w-9 h-9 -ml-1 rounded-full text-ink hover:bg-surface-hover shrink-0">
+            <ArrowLeft className="w-5 h-5" />
+          </PublicBackLink>
+        ) : backHref && (
           <Link
             prefetch={false}
             href={backHref}

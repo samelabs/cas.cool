@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import PublicBackLink from '@/components/layout/PublicBackLink'
 import { t } from '@/lib/i18n'
 import { notFound } from 'next/navigation'
 import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
@@ -143,11 +144,11 @@ export default async function ProfilePage({
     <>
       <header className="sticky top-0 z-30 border-b border-line bg-surface/80 px-4 backdrop-blur-md">
         <div className="flex h-[53px] items-center gap-4">
-          <Link prefetch={false} href="/" aria-label={t.errors.backToHome} className="grid h-9 w-9 place-items-center rounded-full hover:bg-surface-hover/70">
+          <PublicBackLink className="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-surface-hover/70">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
             </svg>
-          </Link>
+          </PublicBackLink>
           <div className="min-w-0">
             <h1 className="flex items-center gap-1 truncate text-lg font-extrabold text-ink">
               {displayName}

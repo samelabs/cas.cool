@@ -4,12 +4,16 @@ import { getScrollY, getScrollHeight, scrollToY, onScroll as onScrollEvent } fro
 import {
   createContext,
   useContext,
+  useCallback,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { SWRConfig } from 'swr'
+import { usePathname, useSearchParams } from 'next/navigation'
+import { Suspense } from 'react'
+import { observedPublicPrevious, type BrowseVisit } from '@/lib/public-history'
 
 /**
  * Browse-state ownership — one identity, one cache, one scroll memory.
@@ -52,6 +56,29 @@ export interface BrowseScrollStore {
 }
 
 const ScrollContext = createContext<BrowseScrollStore | null>(null)
+
+interface BrowseReturn {
+  current: string
+  previous: string | null
+}
+
+const BrowseReturnContext = createContext<BrowseReturn | null>(null)
+
+export function useBrowseReturn() {
+  return useContext(BrowseReturnContext)
+}
+
+// Same-document navigation observation is scoped to the identity-owned provider.
+// This is a fallback for browsers that cannot inspect their history entries.
+function BrowseRouteObserver({ onVisit }: { onVisit: (visit: BrowseVisit) => void }) {
+  const pathname = usePathname()
+  const search = useSearchParams()
+  useEffect(() => {
+    onVisit({ href: window.location.pathname + window.location.search + window.location.hash, length: window.history.length })
+  }, [pathname, search, onVisit])
+  return null
+}
+
 
 /** Owns the SWR cache and the scroll position for a bounded set of lists.
  * An evicted list loses its infinite metadata, every cursor page, and its
@@ -121,11 +148,24 @@ function BrowseStateInner({ children }: { children: ReactNode }) {
   // SWRConfig reads `provider` once per mount; it must return this
   // instance's stable cache.
   const [provider] = useState(() => () => cache)
+  const previousVisit = useRef<BrowseVisit | null>(null)
+  const [browseReturn, setBrowseReturn] = useState<BrowseReturn | null>(null)
+  const onVisit = useCallback((visit: BrowseVisit) => {
+    if (previousVisit.current?.href === visit.href && previousVisit.current.length === visit.length) return
+    const previous = observedPublicPrevious(previousVisit.current, visit, window.location.origin)
+    previousVisit.current = visit
+    setBrowseReturn({ current: visit.href, previous })
+  }, [])
 
   return (
     <BrowseCacheContext.Provider value={cache}>
       <ScrollContext.Provider value={scrollStore}>
-        <SWRConfig value={{ provider }}>{children}</SWRConfig>
+        <BrowseReturnContext.Provider value={browseReturn}>
+          <Suspense fallback={null}>
+            <BrowseRouteObserver onVisit={onVisit} />
+          </Suspense>
+          <SWRConfig value={{ provider }}>{children}</SWRConfig>
+        </BrowseReturnContext.Provider>
       </ScrollContext.Provider>
     </BrowseCacheContext.Provider>
   )
