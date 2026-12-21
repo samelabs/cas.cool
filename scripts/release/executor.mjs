@@ -78,8 +78,8 @@ export async function resolveSha(raw, io, repoDir = '.') {
  * @param {string} fullSha
  * @param {string} requiredCheck exact GitHub check name
  */
-export async function ciGate(fullSha, requiredCheck, io) {
-  const runs = await io.fetchCheckRuns(fullSha)
+export async function ciGate(fullSha, requiredCheck, io, { retained = false } = {}) {
+  const runs = await io.fetchCheckRuns(fullSha, { retained })
   const matching = runs.filter((run) => run.name === requiredCheck)
   if (matching.length === 0) {
     throw new DeployRefused('CI_NO_RESULT', `no check named "${requiredCheck}" for ${fullSha.slice(0, 8)}`, {
@@ -97,7 +97,15 @@ export async function ciGate(fullSha, requiredCheck, io) {
       throw new DeployRefused('CI_FAILED', `check "${requiredCheck}" concluded "${run.conclusion}"`, run)
     }
   }
-  return { check: requiredCheck, runs: matching.length, sha: fullSha }
+  return {
+    check: requiredCheck,
+    runs: matching.length,
+    sha: fullSha,
+    ...(matching[0].workflowRunId ? {
+      workflowRunId: matching[0].workflowRunId,
+      workflowRunAttempt: matching[0].workflowRunAttempt,
+    } : {}),
+  }
 }
 
 /**
@@ -220,7 +228,7 @@ export async function preflight(opts, io) {
   }
   const repoDir = opts.repoDir ?? '.'
   const fullSha = await resolveSha(opts.sha, io, repoDir)
-  const ci = await ciGate(fullSha, opts.requiredCheck, io)
+  const ci = await ciGate(fullSha, opts.requiredCheck, io, { retained: opts.reuseBuilt === true })
   const currentDir = await io.currentReleaseDir()
   if (!currentDir) {
     throw new DeployRefused('NO_CURRENT_RELEASE', 'cannot resolve the currently running release directory (PM2 cwd) — refusing to deploy blind')
@@ -378,10 +386,19 @@ export async function deploy(opts, io) {
       // itself), the catch arm must clear it and bring the current app back
       windowOpened = true
       await io.stopApp()
-      let conns = await io.appDbConnections()
+      const readConnections = async () => {
+        try {
+          const count = await io.appDbConnections()
+          if (!Number.isSafeInteger(count) || count < 0) throw new Error('invalid connection count')
+          return count
+        } catch {
+          throw new DeployRefused('WRITE_STOP_FAILED', 'could not verify the database connection count after stopping the app — not migrating', {})
+        }
+      }
+      let conns = await readConnections()
       for (let i = 0; conns !== 0 && i < 5; i++) {
         await io.sleep(1000) // the stopped app needs a moment to close its sockets
-        conns = await io.appDbConnections()
+        conns = await readConnections()
       }
       if (conns !== 0) {
         throw new DeployRefused('WRITE_STOP_FAILED', `app still holds ${conns} DB connections after stop — not migrating`, { conns })
@@ -413,6 +430,7 @@ export async function deploy(opts, io) {
       migrations: pre.migrations.added,
       previousRunning: { dir: pre.current.dir, sha: pre.current.sha },
       requiredCheck: pre.ci.check,
+      ...(pre.ci.workflowRunId ? { workflowRunId: pre.ci.workflowRunId, workflowRunAttempt: pre.ci.workflowRunAttempt } : {}),
       acceptance: null, // filled after health checks
     }
     try {
