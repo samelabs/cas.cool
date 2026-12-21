@@ -35,6 +35,8 @@ Handlers consume the shared `AuthIdentity` shape. Guards:
 `POST /api/me/password` requires a browser session and the current password.
 It re-issues a session cookie after invalidating other sessions.
 
+A post-list request cannot combine selectors that would silently widen its results. Author and post scope apply to Latest (not its new-posts banner); likes, bookmarks and ancestor lookups are distinct lists. Unsupported combinations return HTTP 400 `bad_request`. The existing `cas` filter keeps its root-post default. A CAS topic's public discussion uses `tab=latest&cas=…&casDiscussion=1` to include tagged replies as well as roots; its cursor uses the same keyset. Search responses are private and not shared-cacheable.
+
 ## Rate limiting
 
 `src/lib/rate-limit.ts` — in-process token bucket, applied **inside route

@@ -17,6 +17,7 @@
  * transactions compose in post-write.service.ts.
  */
 
+import { incompatibleSelection } from '@/lib/feed-selection'
 import { after, NextRequest } from 'next/server'
 import { drainEnqueuedSideEffects } from '@/lib/services/side-effect.service'
 import { requireWrite, resolveIdentity } from '@/lib/api-auth'
@@ -69,17 +70,8 @@ export async function GET(request: NextRequest) {
   const since = sp.get('since') ?? undefined
   const cas = sp.get('cas') ?? undefined
   const casDiscussion = sp.get('casDiscussion') === '1'
-  if (sp.has('casDiscussion') && (!casDiscussion || !cas || tab !== 'latest' ||
-      ['scope', 'author', 'repliesOf', 'conversationOf', 'ancestorsOf', 'likedBy', 'bookmarkedBy', 'since'].some(k => sp.has(k)))) {
-    return jsonError(400, 'bad_request', 'CAS discussion requires an otherwise unfiltered Latest CAS list.')
-  }
-
-  // The chemical predicate is defined for chronological Latest selection.
-  // Reject combinations the service cannot apply instead of silently
-  // returning an unfiltered feed.
-  if (cas && (tab !== 'latest' || likedBy || bookmarkedBy || since)) {
-    return jsonError(400, 'bad_request', 'CAS filtering requires a Latest post list.')
-  }
+  const invalid = incompatibleSelection(sp, tab)
+  if (invalid) return jsonError(400, 'bad_request', invalid)
 
   if (bookmarkedBy) {
     if (!identity.authenticated || !identity.user) {
