@@ -4,7 +4,7 @@ import { ReplyEditor, type ReplyEditorProps } from '@/components/posts/ReplyEdit
 
 export default function ReplyBox(props: Omit<ReplyEditorProps, 'onClose'>) {
   return (
-    <div className="border-b border-line bg-surface px-4 py-3">
+    <div className="border-y border-line bg-surface px-4 py-3">
       <ReplyEditor {...props} />
     </div>
   )

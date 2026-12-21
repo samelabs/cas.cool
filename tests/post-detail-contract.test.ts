@@ -53,8 +53,13 @@ describe('post detail SEO contract', () => {
   it('keeps public replies, parent context and signed-in pagination distinct', async () => {
     const viewer = await registerAndLogin('post_scope')
     await sql(`
+      INSERT INTO "User" (id, email, username, "displayName", "passwordHash", "createdAt", "updatedAt")
+      VALUES ('u_contract_2', 'contract-reply@example.com', 'contractreply', 'Reply Author', 'x', now(), now())
+      ON CONFLICT (id) DO NOTHING
+    `)
+    await sql(`
       INSERT INTO "Post" (id, "authorId", "parentId", "conversationId", content, "shortCode", "createdAt", "updatedAt")
-      SELECT 'p_contract_reply_' || n, 'u_contract_1', 'p_contract_1',
+      SELECT 'p_contract_reply_' || n, 'u_contract_2', 'p_contract_1',
         'p_contract_1', 'Fixture thread reply number ' || n,
         'Scope00' || n, now() + make_interval(secs => n), now()
       FROM generate_series(1, 7) AS n
@@ -69,6 +74,9 @@ describe('post detail SEO contract', () => {
     expect(signed).toContain('Fixture thread reply number 7')
     expect(reply).toContain('Contract post body 64-17-5')
     expect(reply).toContain('Fixture thread reply number 6')
+    expect(reply).toContain('Replying to')
+    expect(reply).toContain('@contractuser')
+    expect(reply).toContain('@contractreply')
   })
 
   it('a soft-deleted post stays a 200 tombstone (reply-chain stability contract)', async () => {

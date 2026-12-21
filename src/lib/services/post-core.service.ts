@@ -197,7 +197,10 @@ export async function getPostByShortCode(
 ): Promise<CorePost | null> {
   const post = await db.post.findUnique({
     where: { shortCode },
-    include: postInclude(currentUserId ?? undefined),
+    include: {
+      ...postInclude(currentUserId ?? undefined),
+      parent: { select: { author: { select: { username: true } } } },
+    },
   })
   return post ? serializePost(post) : null
 }
@@ -286,7 +289,10 @@ export async function getPostChain(
   const ancestorIds = selectedRows.map((r) => r.id)
   const ancestors = await db.post.findMany({
     where: { id: { in: ancestorIds } },
-    include: postInclude(currentUserId ?? undefined),
+    include: {
+      ...postInclude(currentUserId ?? undefined),
+      parent: { select: { author: { select: { username: true } } } },
+    },
   })
 
   const ancestorMap = new Map(ancestors.map((p) => [p.id, p]))

@@ -52,13 +52,13 @@ export function ReplyEditor({ target, author, composer, onClose }: ReplyEditorPr
           value={content}
           onChange={(event) => change(event.target.value)}
           readOnly={submitting}
-          minRows={onClose ? 2 : 1}
+          minRows={2}
           maxHeight={176}
           maxLength={limit + 50}
           placeholder={t.messages.replyPlaceholder}
           aria-invalid={remaining < 0}
           aria-describedby={error ? `${limitHelp} ${errorMessage}` : limitHelp}
-          className="rounded-lg bg-canvas px-3 py-2"
+          className="rounded-xl border border-line-strong bg-surface-hover px-3 py-2 focus:border-brand aria-invalid:border-danger"
         />
         {error && <p id={errorMessage} role="alert" className="mt-1 text-sm text-danger">{error}</p>}
         <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
