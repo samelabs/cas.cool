@@ -54,6 +54,7 @@ export const en = {
     restricted: 'Restricted',
     suspended: 'Suspended',
     close: 'Close',
+    back: 'Back',
     previous: 'Previous',
     next: 'Next',
     imageViewer: 'Image viewer',

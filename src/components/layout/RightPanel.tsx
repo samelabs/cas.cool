@@ -55,7 +55,7 @@ export async function RightPanel({ trending = [] }: RightPanelProps) {
           />
         </div>
       </form> : (
-        <Link href={me ? "/verify" : "/login?next=%2Fexplore"} className="px-4 py-3 text-sm text-brand-ink hover:underline">
+        <Link prefetch={false} href={me ? "/verify" : "/login?next=%2Fexplore"} className="px-4 py-3 text-sm text-brand-ink hover:underline">
           {me ? t.explore.verifyToSearch : t.explore.signInToSearch}
         </Link>
       )}

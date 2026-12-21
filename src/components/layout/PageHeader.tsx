@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { t } from '@/lib/i18n'
 import type { ReactNode } from 'react'
 
 export interface PageHeaderProps {
@@ -45,6 +46,7 @@ export default function PageHeader({
           <Link
             prefetch={false}
             href={backHref}
+            aria-label={t.common.back}
             className="grid place-items-center w-9 h-9 -ml-1 rounded-full text-ink hover:bg-surface-hover shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />

@@ -1,6 +1,7 @@
 import { cache } from 'react'
 import { t } from '@/lib/i18n'
 import { notFound } from 'next/navigation'
+import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import PageHeader from '@/components/layout/PageHeader'
@@ -85,7 +86,7 @@ export default async function CASPage({
   // served by the service.
   const [chemical, result] = await Promise.all([
     getChemical(decoded),
-    getTimelinePage({ tab: 'latest', cas: decoded, casDiscussion: true, userId: me?.id, take: 10 }),
+    getTimelinePage({ tab: 'latest', cas: decoded, casDiscussion: true, userId: me?.id, take: PUBLIC_BROWSE_PAGE_SIZE }),
   ])
   const initialPosts = result.posts
   const totalPosts = chemical?.postCount ?? 0
@@ -172,7 +173,7 @@ export default async function CASPage({
 
       {/* Posts */}
       <InfinitePostList
-        basePath={`/api/posts?tab=latest&cas=${encodeURIComponent(decoded)}&casDiscussion=1&take=10`}
+        basePath={`/api/posts?tab=latest&cas=${encodeURIComponent(decoded)}&casDiscussion=1&take=${PUBLIC_BROWSE_PAGE_SIZE}`}
         initialPosts={initialPosts}
         initialNextCursor={result.nextCursor}
         emptyMessage={t.explore.noPosts}

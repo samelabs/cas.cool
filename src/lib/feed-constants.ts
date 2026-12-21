@@ -7,3 +7,6 @@
 
 /** Default page size for all post feeds. */
 export const FEED_PAGE_SIZE = 20
+
+/** Public discovery, profile and topic HTML seed and subsequent browse pages. */
+export const PUBLIC_BROWSE_PAGE_SIZE = 10

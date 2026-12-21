@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { t } from '@/lib/i18n'
+import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
 import { getCurrentUser } from '@/lib/auth'
 import PageHeader from '@/components/layout/PageHeader'
 import SearchBox from '@/components/layout/SearchBox'
@@ -53,7 +54,7 @@ export default async function ExplorePage({
   if (searching) {
     // Search: SSR first page + people and matching CAS/name entry points.
     const [postsResult, suggestionsResult] = await Promise.all([
-      searchPostsFirstPage(q, me?.id, 10),
+      searchPostsFirstPage(q, me?.id, PUBLIC_BROWSE_PAGE_SIZE),
       getSearchSuggestions(q, me?.id),
     ])
 
@@ -62,15 +63,15 @@ export default async function ExplorePage({
     users = suggestionsResult.users
     matchedChemicals = suggestionsResult.chemicals
     followingIds = new Set(suggestionsResult.followingIds)
-    basePath = `/api/search?q=${encodeURIComponent(q)}&take=10`
+    basePath = `/api/search?q=${encodeURIComponent(q)}&take=${PUBLIC_BROWSE_PAGE_SIZE}`
   } else {
     // Browse: SSR-seed with engagement-ranked recommended feed (first page).
     // Explore is the discovery page — surfaces high-engagement content
     // that users might not see in the chronological home timeline.
-    const result = await getTimelinePage({ tab: 'foryou', userId: me?.id, take: 10 })
+    const result = await getTimelinePage({ tab: 'foryou', userId: me?.id, take: PUBLIC_BROWSE_PAGE_SIZE })
     initialPosts = result.posts
     nextCursor = result.nextCursor
-    basePath = '/api/posts?tab=foryou&take=10'
+    basePath = `/api/posts?tab=foryou&take=${PUBLIC_BROWSE_PAGE_SIZE}`
   }
 
   return (
