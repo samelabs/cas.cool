@@ -47,7 +47,8 @@ describe('timeAgo', () => {
     try {
       vi.setSystemTime(new Date(2026, 8, 21, 12))
       for (const date of [new Date(2026, 5, 4, 0, 1), new Date(2025, 11, 31, 23, 59)]) {
-        const options = { month: 'short', day: 'numeric', ...(date.getFullYear() === 2026 ? {} : { year: 'numeric' }) } as const
+        const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+        if (date.getFullYear() !== 2026) options.year = 'numeric'
         expect(timeAgo(date)).toBe(date.toLocaleDateString('en-US', options))
         expect(timeAgo(date.toISOString())).toBe(timeAgo(date))
       }
