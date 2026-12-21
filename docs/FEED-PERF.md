@@ -374,3 +374,32 @@ bounded by construction and unit test; total browser heap also contains
 React, Next router state and the current DOM, so these samples do not prove
 a flat whole-app heap. The second pass added less than the first, with no
 explosive growth in this local session.
+
+## Public browse and social UI — local paired check (2026-12-21)
+
+Baseline `fc8cad3` and candidate production code `8d88106` ran against the same isolated
+PostgreSQL fixture (6,000 seed posts, 160 seed users, additional functional-test
+accounts). Each entry used a fresh anonymous Chromium context, the same URL and a
+390px or 1440px viewport. No click, production traffic or Cloudflare tuning was involved.
+Counts below are **requests with Next's prefetch header**, not all RSC requests.
+
+| Entry | Auto-prefetches, mobile 390px | Auto-prefetches, desktop 1440px |
+|---|---:|---:|
+| Profile with a full first page | 13 → 2 | 15 → 4 |
+| Post detail (scroll to the replies) | 2 → 0 | 2 → 0 |
+| Home | 10 → 6 | 13 → 9 |
+| CAS topic | 2 → 2 | 2 → 2 |
+
+On that profile the delivered decoded HTML shrank from 244 to 139 KiB
+(20 → 10 first-page cards; the list keeps a continuation cursor). The
+unsolicited login prefetches on the profile, post and home dropped to zero.
+The additional UI costs approximately 2–3 KiB of encoded JavaScript in these
+samples. These are local measurements for these entries, not a server capacity
+or production CPU forecast. Main feeds retain their original ranking and page
+size; only discovery, profile and topic browse seeds/cursors use the smaller size.
+
+Mobile primary scrolling is the shell's scroll surface. The timeline has a
+floating composer and the desktop composer stays inline. The mobile browser
+harness now opens, cancels and reopens the real compose dialog before publishing;
+it checks that focus and scroll return to the feed. Keep public HTML and
+session-dependent response data separate when considering future caching changes.
