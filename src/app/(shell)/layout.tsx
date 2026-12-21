@@ -1,7 +1,7 @@
 import { getCurrentUser } from '@/lib/auth'
 import Sidebar from '@/components/layout/Sidebar'
 import RightPanel from '@/components/layout/RightPanel'
-import MobileNav from '@/components/layout/MobileNav'
+import { MobileFeedChrome } from '@/components/layout/MobileFeedChrome'
 import { BadgeProvider } from '@/components/BadgeProvider'
 import { getLayoutData } from '@/lib/services/layout.service'
 
@@ -13,6 +13,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
 
   return (
     <BadgeProvider initialNotificationCount={notificationCount} initialMessageCount={messageCount}>
+      <MobileFeedChrome>
       {/* App-shell layering (mobile): the viewport-height row pins the app
           and the feed column (main) is the scroll container — the document
           itself never scrolls, so the soft keyboard cannot push page
@@ -43,8 +44,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
         </aside>
       </div>
 
-      {/* Bottom nav — mobile only */}
-      <MobileNav />
+      </MobileFeedChrome>
     </BadgeProvider>
   )
 }

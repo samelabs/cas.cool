@@ -25,6 +25,7 @@ export const en = {
     admin: 'Admin',
     newPost: 'New post',
     openMenu: 'Open menu',
+    mobileNavigation: 'Navigation',
     closeMenu: 'Close menu',
     logOut: 'Log out',
     activities: (count: number) => `${count} activities`,

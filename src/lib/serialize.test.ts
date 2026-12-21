@@ -9,6 +9,8 @@ describe('post hydration with and without a viewer', () => {
     const include = postInclude(viewer)
     expect(include.author.select.username).toBe(true)
     expect(include.quotedPost.include.author.select.username).toBe(true)
+    expect(include.repost).toEqual({ select: { id: true } })
+    expect(include.quotedPost.include.repost).toEqual(include.repost)
     for (const name of interactionNames) {
       expect(include[name]).toBeUndefined()
       expect(include.quotedPost.include[name]).toBeUndefined()
@@ -40,5 +42,12 @@ describe('post hydration with and without a viewer', () => {
     }
     expect(result).toMatchObject({ ...expected, content: 'post text' })
     expect(result.quotedPost).toMatchObject({ ...expected, id: 'quote', content: 'quote text' })
+    expect(result.isPureRepost).toBe(false)
+    // Empty text alone cannot identify a generated repost; use the actual
+    // binary relation (including for quoted posts).
+    const pure = serializePost({ ...base, id: 'repost', content: '', repost: { id: 'relation' }, quotedPost: { ...base, id: 'quote' } })
+    expect(pure.isPureRepost).toBe(true)
+    expect(pure.quotedPost?.isPureRepost).toBe(false)
+    expect(serializePost({ ...base, id: 'image', content: '', images: ['/uploads/image.png'] }).isPureRepost).toBe(false)
   })
 })

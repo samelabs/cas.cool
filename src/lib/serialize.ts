@@ -41,7 +41,9 @@ export function postInclude(currentUserId?: string | null) {
 
   return {
     author: { select: userSelect },
-    quotedPost: { include: { author: { select: userSelect }, ...viewerState } },
+    quotedPost: { include: { author: { select: userSelect }, repost: { select: { id: true } }, ...viewerState } },
+    // A generated repost is a different record type from a quote with no text.
+    repost: { select: { id: true } },
     // Engagement counts remain in the Post columns for every viewer.
     ...viewerState,
   } as const
@@ -75,6 +77,7 @@ interface RawPost {
   parent?: { author: { username: string } } | null
   likes?: RelationArr
   reposts?: RelationArr
+  repost?: { id: string } | null
   bookmarks?: RelationArr
 }
 
@@ -88,6 +91,7 @@ export function serializePost(p: RawPost): CorePost {
     replyToUsername: p.parent?.author.username ?? null,
     content: p.content,
     quotePostId: p.quotePostId ?? null,
+    isPureRepost: Boolean(p.repost),
     quotedPost: p.quotedPost ? serializePost(p.quotedPost as RawPost) : null,
     images: p.images ?? [],
     mentionUsernames: p.mentionUsernames ?? [],
