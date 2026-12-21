@@ -23,7 +23,7 @@ describe('flask icon delivery', () => {
     '%s keeps its full flask centered and inside the maskable safe area', async (file, size) => {
       const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
       expect([info.width, info.height]).toEqual([size, size])
-      let x0 = size, y0 = size, x1 = -1, y1 = -1, radius = 0
+      let x0: number = size, y0: number = size, x1 = -1, y1 = -1, radius = 0
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
         const at = (y * size + x) * 4
         if (data[at] < 215 || data[at + 1] < 215 || data[at + 2] < 215) continue
