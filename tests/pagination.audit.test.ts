@@ -92,6 +92,15 @@ describe('pagination query boundaries', () => {
     expect((await search.searchPostsFirstPage('Search-only example')).posts).toEqual([])
   })
 
+  it('preserves the people-search eligibility boundary without disabling CAS suggestions', async () => {
+    // User indexes use interior trigrams; short and pure CAS input should
+    // never expand into a full User suggestion scan.
+    expect((await search.getSearchSuggestions('se')).users).toEqual([])
+    await sql(`UPDATE "User" SET "displayName"='67-56-1' WHERE id='search_person_b'`)
+    expect((await search.getSearchSuggestions('67-56-1')).users).toEqual([])
+    expect((await search.getSearchSuggestions('67-56-1')).chemicals.map(c => c.casNumber)).toContain('67-56-1')
+  })
+
   it('paginates ancestor chains with cursor across soft-deleted boundary posts', async () => {
     // Seed 25-deep thread: chain_a0 -> chain_a1 -> ... -> chain_a25
     await sql(`INSERT INTO "Post" (id, "shortCode", "authorId", content, images, "createdAt", "updatedAt")

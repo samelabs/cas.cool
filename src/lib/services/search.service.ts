@@ -167,12 +167,14 @@ async function searchPostsPage(
 export async function getSearchSuggestions(
   query: string,
   currentUserId?: string | null,
-): Promise<{ users: SafeUser[]; followingIds: string[]; chemicals: Array<{ casNumber: string; name: string | null; postCount: number }> }> {
+): Promise<{ users: SafeUser[]; followingIds: string[]; chemicals: Array<{ casNumber: string; name: string | null; postCount: number }>; partial: boolean }> {
   const q = query.trim()
-  if (q.length < 2) return { users: [], followingIds: [], chemicals: [] }
-
-  const [users, chemicals] = await Promise.all([
-    prisma.user.findMany({
+  // Keep the established people-search eligibility boundary. In particular,
+  // short/non-word terms have no useful interior trigrams on the User
+  // indexes; do not turn a CAS/chemical search into a full User scan.
+  const peopleEligible = q.length >= 3 && /[a-z]/i.test(q)
+  const [peopleResult, chemicalResult] = await Promise.allSettled([
+    peopleEligible ? prisma.user.findMany({
       where: {
         OR: [
           { username: { contains: q, mode: 'insensitive' } },
@@ -182,16 +184,27 @@ export async function getSearchSuggestions(
       select: userSelect,
       orderBy: [{ followerCount: 'desc' }, { id: 'asc' }],
       take: 5,
-    }).then(serializeUsers),
+    }).then(serializeUsers) : Promise.resolve([]),
     getMatchingChemicals(q),
   ])
-  const relations = currentUserId && users.length > 0
-    ? await prisma.follow.findMany({
+  let users = peopleResult.status === 'fulfilled' ? peopleResult.value : []
+  const chemicals = chemicalResult.status === 'fulfilled' ? chemicalResult.value : []
+  let partial = peopleResult.status === 'rejected' || chemicalResult.status === 'rejected'
+  let followingIds: string[] = []
+  if (currentUserId && users.length > 0) {
+    try {
+      const relations = await prisma.follow.findMany({
         where: { followerId: currentUserId, followingId: { in: users.map(u => u.id) } },
         select: { followingId: true },
       })
-    : []
-  return { users, followingIds: relations.map(r => r.followingId), chemicals }
+      followingIds = relations.map(r => r.followingId)
+    } catch {
+      // Do not render people cards with a guessed "not following" state.
+      users = []
+      partial = true
+    }
+  }
+  return { users, followingIds, chemicals, partial }
 }
 
 /**

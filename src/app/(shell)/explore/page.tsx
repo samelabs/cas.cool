@@ -49,6 +49,7 @@ export default async function ExplorePage({
   let basePath: string
   let users: SafeUser[] = []
   let followingIds = new Set<string>()
+  let partialSuggestions = false
   let matchedChemicals: { casNumber: string; name: string | null; postCount: number }[] = []
 
   if (searching) {
@@ -63,6 +64,7 @@ export default async function ExplorePage({
     users = suggestionsResult.users
     matchedChemicals = suggestionsResult.chemicals
     followingIds = new Set(suggestionsResult.followingIds)
+    partialSuggestions = suggestionsResult.partial
     basePath = `/api/search?q=${encodeURIComponent(q)}&take=${PUBLIC_BROWSE_PAGE_SIZE}`
   } else {
     // Browse: SSR-seed with engagement-ranked recommended feed (first page).
@@ -158,12 +160,20 @@ export default async function ExplorePage({
         </section>
       )}
 
+      {partialSuggestions && (
+        <p role="status" className="border-b border-line px-4 py-3 text-sm text-ink-muted">
+          {t.explore.suggestionsUnavailable}{' '}
+          {/* A full reload retries the SSR suggestions, without changing the query. */}
+          <a href={`/explore?q=${encodeURIComponent(q)}`} className="text-brand-ink hover:underline">{t.common.retry}</a>
+        </p>
+      )}
+
       <InfinitePostList
         basePath={basePath}
         initialPosts={initialPosts}
         initialNextCursor={nextCursor}
         emptyMessage={searching && !users.length && !matchedChemicals.length ? t.explore.noResults(q) : t.explore.noPosts}
-        hideEmpty={searching && (users.length > 0 || matchedChemicals.length > 0)}
+        hideEmpty={searching && (partialSuggestions || users.length > 0 || matchedChemicals.length > 0)}
       />
     </>
   )

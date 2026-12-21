@@ -290,6 +290,7 @@ export const en = {
     sidebarSearchPlaceholder: 'Search chemicals, CAS, people',
     signInToSearch: 'Sign in to search',
     verifyToSearch: 'Verify your account to search',
+    suggestionsUnavailable: 'Some search suggestions are unavailable.',
     noResults: (q: string) => `No results for "${q}"`,
     noPosts: 'No posts yet',
   },
