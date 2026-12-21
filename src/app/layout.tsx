@@ -1,10 +1,14 @@
 import type { Metadata, Viewport } from 'next'
+import { cache } from 'react'
 import './globals.css'
 import { getCurrentUser } from '@/lib/auth'
 import Providers from '@/components/Providers'
 import Analytics from '@/components/Analytics'
 import { t } from '@/lib/i18n'
 import { getSiteConfig } from '@/lib/site'
+
+// A stable request-scoped server reference, serialized once through Providers.
+const getRenderEpoch = cache(() => Date.now())
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await getSiteConfig()
@@ -42,7 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="llms-txt" href="/llms.txt" />
       </head>
       <body className="bg-canvas text-ink">
-        <Providers currentUser={currentUser} site={site}>{children}</Providers>
+        <Providers currentUser={currentUser} site={site} renderedAt={getRenderEpoch()}>{children}</Providers>
         <Analytics />
       </body>
     </html>

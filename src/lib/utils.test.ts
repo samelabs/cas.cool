@@ -58,6 +58,24 @@ describe('timeAgo', () => {
     }
   })
 
+  it('keeps one serialized initial epoch and UTC boundary independent of the live clock', () => {
+    vi.useFakeTimers()
+    try {
+      const epoch = Date.UTC(2026, 0, 1, 0, 1)
+      const recent = new Date(epoch - 119_000)
+      const archived = new Date(Date.UTC(2025, 11, 31, 23, 30))
+      const first = timeAgo(recent, epoch)
+      expect(first).toBe('1m')
+      vi.setSystemTime(epoch + 181_000)
+      expect(timeAgo(recent, epoch)).toBe(first)
+      expect(timeAgo(recent)).toBe('5m')
+      const nextYear = Date.UTC(2026, 0, 10, 12)
+      expect(timeAgo(archived, nextYear)).toBe('Dec 31, 2025')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('returns relative time tokens from i18n dictionary', () => {
     const now = new Date()
     expect(timeAgo(now)).toBe('now')
