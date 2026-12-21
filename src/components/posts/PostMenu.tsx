@@ -46,7 +46,7 @@ export function PostMenu({
   // useSyncExternalStore with empty subscribe = compute once on client, never on server.
   const canEdit = useSyncExternalStore(
     () => () => {},
-    () => isAuthor && !post.isPureRepost && !post.deletedAt && Date.now() - new Date(post.createdAt).getTime() < 60 * 60 * 1000,
+    () => isAuthor && post.isPureRepost === false && !post.deletedAt && Date.now() - new Date(post.createdAt).getTime() < 60 * 60 * 1000,
     () => false, // server snapshot — always false (no edit button during SSR)
   )
 

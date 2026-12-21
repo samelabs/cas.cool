@@ -34,7 +34,7 @@ export default async function ComposePage({
   if (edit) {
     const post = await getPostById(edit, me.id)
     if (!post || post.authorId !== me.id) redirect('/')
-    if (post.deletedAt || post.isPureRepost || !isWithinEditWindow(post.createdAt)) redirect(`/p/${post.shortCode}`)
+    if (post.deletedAt || post.isPureRepost !== false || !isWithinEditWindow(post.createdAt)) redirect(`/p/${post.shortCode}`)
 
     return (
       <>
