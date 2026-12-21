@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { extractCASNumber, formatNumber, jsonLdScript, sanitizeUsername, timeAgo } from './utils'
 
 describe('extractCASNumber', () => {
@@ -42,6 +42,21 @@ describe('formatNumber', () => {
 })
 
 describe('timeAgo', () => {
+  it('preserves native archive labels, year boundaries and invalid-date behavior', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 8, 21, 12))
+      for (const date of [new Date(2026, 5, 4, 0, 1), new Date(2025, 11, 31, 23, 59)]) {
+        const options = { month: 'short', day: 'numeric', ...(date.getFullYear() === 2026 ? {} : { year: 'numeric' }) } as const
+        expect(timeAgo(date)).toBe(date.toLocaleDateString('en-US', options))
+        expect(timeAgo(date.toISOString())).toBe(timeAgo(date))
+      }
+      expect(timeAgo('invalid')).toBe(new Date(NaN).toLocaleDateString('en-US'))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('returns relative time tokens from i18n dictionary', () => {
     const now = new Date()
     expect(timeAgo(now)).toBe('now')
