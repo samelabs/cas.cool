@@ -220,12 +220,18 @@ export function useBrowseScroll(key: string | null, contentTick: number) {
       // Below ~one viewport of scroll, restoring is noise — skip.
       if (y != null && y > 400) pendingRef.current = { key, y }
     }
+    const routeHref = window.location.pathname + window.location.search
     let raf = 0
+    let lastY = getScrollY()
     const save = () => {
       raf = 0
-      store.save(key, getScrollY())
+      store.save(key, lastY)
     }
     const onScroll = () => {
+      // The shared mobile scroller survives route transitions. A scroll
+      // emitted by the destination must not overwrite this list's memory.
+      if (window.location.pathname + window.location.search !== routeHref) return
+      lastY = getScrollY()
       if (!raf) raf = requestAnimationFrame(save)
     }
     // Scroll subscription via scroll-context: window on desktop, the feed
@@ -235,9 +241,9 @@ export function useBrowseScroll(key: string | null, contentTick: number) {
     return () => {
       unsubscribeScroll()
       if (raf) cancelAnimationFrame(raf)
-      // Final save on unmount — the position the user left at when
-      // navigating into a post detail page.
-      store.save(key, getScrollY())
+      // Flush the last sample captured on this route. Reading fresh scroll
+      // position at unmount may already address the destination DOM.
+      store.save(key, lastY)
       store.close(key)
     }
   }, [store, key])
