@@ -17,7 +17,7 @@ export async function startTestServer(): Promise<void> {
   rmSync('.next/cache', { recursive: true, force: true })
   rmSync('.next/dev', { recursive: true, force: true })
 
-  child = spawn('npx', ['next', 'dev', '--port', String(SERVER_PORT)], {
+  child = spawn('npx', ['next', 'dev', '--hostname', '127.0.0.1', '--port', String(SERVER_PORT)], {
     env: {
       ...process.env,
       // process env overrides .env in Next.js — the server must see ONLY the test DB
