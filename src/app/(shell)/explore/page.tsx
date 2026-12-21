@@ -86,7 +86,7 @@ export default async function ExplorePage({
         )}
         {!searchAllowed && (
           <p className="border-b border-line px-4 py-3 text-sm text-ink-muted">
-            <Link href={me ? '/verify' : '/login?next=%2Fexplore'} className="text-brand-ink hover:underline">
+            <Link prefetch={false} href={me ? '/verify' : '/login?next=%2Fexplore'} className="text-brand-ink hover:underline">
               {me ? t.explore.verifyToSearch : t.explore.signInToSearch}
             </Link>
           </p>
