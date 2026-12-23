@@ -119,6 +119,18 @@ async function runEngine(engineName, engine) {
   // ── A. detail → back ──
   await login(page, VIEWER)
   check('Default feed is For you', await page.getByRole('button', { name: 'For you', exact: true }).getAttribute('aria-pressed') === 'true')
+  // Mobile navigation must own keyboard focus while its native modal is open.
+  const menuTrigger = page.getByRole('button', { name: 'Open menu' })
+  await menuTrigger.focus()
+  await page.keyboard.press('Enter')
+  const menuDialog = page.locator('dialog:modal').filter({ has: page.getByRole('button', { name: 'Close menu' }) })
+  await menuDialog.waitFor()
+  check('Menu focuses its close action', await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Close menu')
+  await page.keyboard.press('Tab')
+  check('Menu keyboard focus stays in the modal', await page.evaluate(() => !!document.activeElement?.closest('dialog:modal')))
+  await page.keyboard.press('Escape')
+  await menuDialog.waitFor({ state: 'detached' })
+  check('Menu restores focus after Escape', await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Open menu')
   await page.getByRole('button', { name: 'Latest', exact: true }).click()
   await page.waitForSelector('main article')
   await page.waitForTimeout(1200)
