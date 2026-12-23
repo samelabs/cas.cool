@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { getCurrentUser } from '@/lib/auth'
 import Sidebar from '@/components/layout/Sidebar'
 import RightPanel from '@/components/layout/RightPanel'
@@ -8,7 +9,7 @@ import { getLayoutData } from '@/lib/services/layout.service'
 export default async function ShellLayout({ children }: { children: React.ReactNode }) {
   const currentUser = await getCurrentUser()
 
-  const { trending, notificationCount, messageCount, needsDocuments } =
+  const { notificationCount, messageCount, needsDocuments } =
     await getLayoutData(currentUser?.id ?? null, currentUser?.verificationStatus)
 
   return (
@@ -40,7 +41,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
 
         {/* Right panel — hidden below lg */}
         <aside className="sticky top-0 hidden max-h-[100dvh] w-[350px] shrink-0 overflow-y-auto lg:block">
-          <RightPanel trending={trending} />
+          <Suspense fallback={null}><RightPanel /></Suspense>
         </aside>
       </div>
 

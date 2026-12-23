@@ -6,17 +6,9 @@ import { getCurrentUser } from '@/lib/auth'
 import { canSearch } from '@/lib/permissions'
 import { getSiteConfig } from '@/lib/site'
 
-export interface TrendingChemical {
-  casNumber: string
-  name?: string | null
-  postCount: number
-}
+import { getChemicalDiscovery, type DiscoveryTopic } from '@/lib/services/chemical-discovery'
 
-export interface RightPanelProps {
-  trending?: TrendingChemical[]
-}
-
-function TrendingRow({ rank, item }: { rank: number; item: TrendingChemical }) {
+function TrendingRow({ rank, item }: { rank: number; item: DiscoveryTopic }) {
   return (
     <Link
       href={`/cas/${item.casNumber}`}
@@ -25,7 +17,7 @@ function TrendingRow({ rank, item }: { rank: number; item: TrendingChemical }) {
     >
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-ink-faint">
-          {t.explore.trending(rank)}
+          #{rank}
         </span>
         <TrendingIcon className="h-3.5 w-3.5 text-brand" />
       </div>
@@ -33,13 +25,12 @@ function TrendingRow({ rank, item }: { rank: number; item: TrendingChemical }) {
         CAS {item.casNumber}
       </p>
       {item.name && <p className="truncate text-sm text-ink-muted">{item.name}</p>}
-      <p className="mt-0.5 text-xs text-ink-faint">{t.common.postsCount(item.postCount)}</p>
     </Link>
   )
 }
 
-export async function RightPanel({ trending = [] }: RightPanelProps) {
-  const [site, me] = await Promise.all([getSiteConfig(), getCurrentUser()])
+export async function RightPanel() {
+  const [site, me, discovery] = await Promise.all([getSiteConfig(), getCurrentUser(), getChemicalDiscovery()])
   return (
     <div className="flex h-full w-full flex-col gap-4 px-4 py-2">
       {/* Search */}
@@ -61,14 +52,14 @@ export async function RightPanel({ trending = [] }: RightPanelProps) {
       )}
 
       {/* Trending */}
-      <section className="overflow-hidden rounded-2xl bg-surface-hover/50">
+      {discovery && <section className="overflow-hidden rounded-2xl bg-surface-hover/50">
         <h2 className="flex items-center gap-2 px-4 py-3 text-lg font-bold text-ink">
           <TrendingIcon className="h-5 w-5 text-brand" />
-          {t.explore.trendingChemicals}
+          {t.explore.discovery[discovery.period]}
         </h2>
-        {trending.length > 0 ? (
+        {discovery.items.length > 0 ? (
           <div className="flex flex-col">
-            {trending.slice(0, 5).map((item, i) => (
+            {discovery.items.slice(0, 5).map((item, i) => (
               <TrendingRow key={item.casNumber} rank={i + 1} item={item} />
             ))}
           </div>
@@ -84,7 +75,7 @@ export async function RightPanel({ trending = [] }: RightPanelProps) {
         >
           {t.common.showMore}
         </Link>
-      </section>
+      </section>}
 
       <footer className="px-1 text-xs leading-relaxed text-ink-faint">
         <p>

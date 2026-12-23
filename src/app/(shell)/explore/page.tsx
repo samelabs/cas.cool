@@ -1,3 +1,5 @@
+import { Suspense } from 'react'
+import { ExploreRowsPlaceholder } from './placeholder'
 import Link from 'next/link'
 import { t } from '@/lib/i18n'
 import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
@@ -8,7 +10,7 @@ import { ProfileCard } from '@/components/profile/ProfileCard'
 import { InfinitePostList } from '@/components/posts/InfinitePostList'
 import { TrendingIcon, FlaskIcon } from '@/components/icons'
 import { canSearch } from '@/lib/permissions'
-import { getTrendingChemicals } from '@/lib/services/user.service'
+import { getChemicalDiscovery } from '@/lib/services/chemical-discovery'
 import {
   searchPostsFirstPage,
   getSearchSuggestions,
@@ -35,46 +37,10 @@ export default async function ExplorePage({
 }: {
   searchParams: Promise<{ q?: string | string[] }>
 }) {
-  const sp = await searchParams
+  const [sp, me] = await Promise.all([searchParams, getCurrentUser()])
   const q = asString(sp.q).trim()
-  const me = await getCurrentUser()
   const searchAllowed = canSearch(me)
   const searching = searchAllowed && q.length > 0
-
-  // Trending discovery only needs a query in browse mode.
-  const trendingCas = searching ? [] : await getTrendingChemicals(8)
-
-  let initialPosts: SafePost[] = []
-  let nextCursor: string | null = null
-  let basePath: string
-  let users: SafeUser[] = []
-  let followingIds = new Set<string>()
-  let partialSuggestions = false
-  let matchedChemicals: { casNumber: string; name: string | null; postCount: number }[] = []
-
-  if (searching) {
-    // Search: SSR first page + people and matching CAS/name entry points.
-    const [postsResult, suggestionsResult] = await Promise.all([
-      searchPostsFirstPage(q, me?.id, PUBLIC_BROWSE_PAGE_SIZE),
-      getSearchSuggestions(q, me?.id),
-    ])
-
-    initialPosts = postsResult.posts
-    nextCursor = postsResult.nextCursor
-    users = suggestionsResult.users
-    matchedChemicals = suggestionsResult.chemicals
-    followingIds = new Set(suggestionsResult.followingIds)
-    partialSuggestions = suggestionsResult.partial
-    basePath = `/api/search?q=${encodeURIComponent(q)}&take=${PUBLIC_BROWSE_PAGE_SIZE}`
-  } else {
-    // Browse: SSR-seed with engagement-ranked recommended feed (first page).
-    // Explore is the discovery page — surfaces high-engagement content
-    // that users might not see in the chronological home timeline.
-    const result = await getTimelinePage({ tab: 'foryou', userId: me?.id, take: PUBLIC_BROWSE_PAGE_SIZE })
-    initialPosts = result.posts
-    nextCursor = result.nextCursor
-    basePath = `/api/posts?tab=foryou&take=${PUBLIC_BROWSE_PAGE_SIZE}`
-  }
 
   return (
     <>
@@ -92,44 +58,88 @@ export default async function ExplorePage({
           </p>
         )}
       </PageHeader>
+      {!searching && <Suspense fallback={null}><DiscoverTopics /></Suspense>}
+      <Suspense key={searching ? q : ''} fallback={<ExploreRowsPlaceholder />}>
+        <ExploreResults q={q} searching={searching} userId={me?.id} />
+      </Suspense>
+    </>
+  )
+}
 
-      {!searching && (
-        <section className="border-b border-line">
-          <h2 className="flex items-center gap-2 px-4 py-3 text-lg font-bold text-ink">
-            <TrendingIcon className="h-5 w-5 text-brand" />
-            {t.explore.trendingChemicals}
-          </h2>
-          {trendingCas.length === 0 ? (
-            <p className="px-4 pb-4 text-sm text-ink-muted">{t.explore.noTrending}</p>
-          ) : (
-            <div className="grid grid-cols-2">
-              {trendingCas.map((c, i) => (
-                <Link
-                  key={c.casNumber}
-                  href={`/cas/${c.casNumber}`}
-                  className="border-b border-r border-line px-4 py-3 transition-colors hover:bg-canvas/80"
-                >
-                  <p className="text-xs text-ink-muted">{t.explore.trending(i + 1)}</p>
-                  <p className="mt-0.5 font-mono text-sm font-semibold text-brand-ink">
-                    CAS {c.casNumber}
-                  </p>
-                  {c.name && <p className="truncate text-sm text-ink-muted">{c.name}</p>}
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    {t.common.postsCount(c.postCount)}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
+async function DiscoverTopics() {
+  const discovery = await getChemicalDiscovery()
+  if (!discovery) return null
+  const { period, items } = discovery
+  return (
+    <section className="border-b border-line">
+      <h2 className="flex items-center gap-2 px-4 py-3 text-lg font-bold text-ink">
+        <TrendingIcon className="h-5 w-5 text-brand" />
+        {t.explore.discovery[period]}
+      </h2>
+      {items.length === 0 ? (
+        <p className="px-4 pb-4 text-sm text-ink-muted">{t.explore.noTrending}</p>
+      ) : (
+        <div className="grid grid-cols-2">
+          {items.map((c, i) => (
+            <Link
+              key={c.casNumber}
+              href={`/cas/${c.casNumber}`}
+              prefetch={false}
+              className="border-b border-r border-line px-4 py-3 transition-colors hover:bg-canvas/80"
+            >
+              <p className="text-xs text-ink-muted">#{i + 1}</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-brand-ink">
+                CAS {c.casNumber}
+              </p>
+              {c.name && <p className="truncate text-sm text-ink-muted">{c.name}</p>}
+            </Link>
+          ))}
+        </div>
       )}
+    </section>
+  )
+}
 
+async function ExploreResults({ q, searching, userId }: { q: string; searching: boolean; userId?: string }) {
+  let initialPosts: SafePost[] = []
+  let nextCursor: string | null = null
+  let basePath: string
+  let users: SafeUser[] = []
+  let followingIds = new Set<string>()
+  let partialSuggestions = false
+  let matchedChemicals: { casNumber: string; name: string | null; postCount: number }[] = []
+
+  if (searching) {
+    // Search: SSR first page + people and matching CAS/name entry points.
+    const [postsResult, suggestionsResult] = await Promise.all([
+      searchPostsFirstPage(q, userId, PUBLIC_BROWSE_PAGE_SIZE),
+      getSearchSuggestions(q, userId),
+    ])
+
+    initialPosts = postsResult.posts
+    nextCursor = postsResult.nextCursor
+    users = suggestionsResult.users
+    matchedChemicals = suggestionsResult.chemicals
+    followingIds = new Set(suggestionsResult.followingIds)
+    partialSuggestions = suggestionsResult.partial
+    basePath = `/api/search?q=${encodeURIComponent(q)}&take=${PUBLIC_BROWSE_PAGE_SIZE}`
+  } else {
+    // Browse: SSR-seed with engagement-ranked recommended feed (first page).
+    const result = await getTimelinePage({ tab: 'foryou', userId, take: PUBLIC_BROWSE_PAGE_SIZE })
+    initialPosts = result.posts
+    nextCursor = result.nextCursor
+    basePath = `/api/posts?tab=foryou&take=${PUBLIC_BROWSE_PAGE_SIZE}`
+  }
+
+  return (
+    <>
       {searching && matchedChemicals.length > 0 && (
         <section className="border-b border-line">
           {matchedChemicals.map((c) => (
             <Link
               key={c.casNumber}
               href={`/cas/${c.casNumber}`}
+              prefetch={false}
               className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-hover"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-tint">

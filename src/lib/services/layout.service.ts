@@ -4,13 +4,10 @@
  */
 
 import { prisma } from '@/lib/db'
-import { getTrendingChemicals } from './user.service'
 import { getUnreadNotificationCount } from './notify.service'
 import { getUnreadMessageCount } from './message.service'
-import type { TrendingChemical } from './user.service'
 
 export interface LayoutData {
-  trending: TrendingChemical[]
   notificationCount: number
   messageCount: number
   needsDocuments: boolean
@@ -24,17 +21,14 @@ export async function getLayoutData(
   userVerificationStatus?: string | null,
 ): Promise<LayoutData> {
   if (!currentUserId) {
-    const trending = await getTrendingChemicals(5)
     return {
-      trending,
       notificationCount: 0,
       messageCount: 0,
       needsDocuments: false,
     }
   }
 
-  const [trending, notificationCount, messageCount, hasApprovedSubmission] = await Promise.all([
-    getTrendingChemicals(5),
+  const [notificationCount, messageCount, hasApprovedSubmission] = await Promise.all([
     getUnreadNotificationCount(currentUserId),
     getUnreadMessageCount(currentUserId),
     // Verified but no approved submission on file → remind user to submit documents
@@ -47,7 +41,6 @@ export async function getLayoutData(
   ])
 
   return {
-    trending,
     notificationCount,
     messageCount,
     needsDocuments: hasApprovedSubmission,
