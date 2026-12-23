@@ -30,6 +30,27 @@ describe('identity browse-memory lifetime', () => {
     expect(cache.has('/api/notifications')).toBe(true)
   })
 
+  it('evicts all pages and scroll for a home tab without evicting Explore', () => {
+    const { cache, scrollStore } = createBrowseMemory(1)
+    const home = '/api/posts?tab=foryou&take=20'
+    const explore = '/api/posts?tab=foryou&take=10'
+    for (const key of [home, explore]) {
+      scrollStore.open(key)
+      cache.set(key, { data: 'first' })
+      cache.set(`${key}&cursor=next`, { data: 'second' })
+      cache.set(`$inf$${key}`, { data: ['first', 'second'] })
+      scrollStore.save(key, 700)
+      scrollStore.close(key)
+    }
+    expect(cache.has(home)).toBe(false)
+    expect(cache.has(`${home}&cursor=next`)).toBe(false)
+    expect(cache.has(`$inf$${home}`)).toBe(false)
+    expect(scrollStore.take(home)).toBeNull()
+    expect(cache.has(explore)).toBe(true)
+    expect(cache.has(`${explore}&cursor=next`)).toBe(true)
+    expect(scrollStore.take(explore)).toBe(700)
+  })
+
   it('refreshes recency on revisit and never evicts a still-mounted list', () => {
     const { cache, scrollStore } = createBrowseMemory(2)
     const first = list(1)

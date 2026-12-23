@@ -274,7 +274,7 @@ function TimelineFeedInner({
   // While this feed is visible its scroll position is saved (per tab);
   // returning from a post detail restores it once the cached pages make
   // the document tall enough. Owned by the identity's BrowseStateProvider.
-  useBrowseScroll(tab ? `home:${tab}` : null, posts.length)
+  useBrowseScroll(pageKey(tab, null), posts.length)
 
   // ─── Watermark sync with the visible feed top ───
   // SWR revalidation (mount / focus / back-navigation) silently swaps newer

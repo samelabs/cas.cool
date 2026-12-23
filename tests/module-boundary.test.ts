@@ -142,7 +142,7 @@ describe('browse-state rules: identity-owned cache, overlays, scroll lifecycle',
   })
 
   it('every infinite list owns a scroll lifecycle in the identity browse state', () => {
-    expect(read('src/components/posts/TimelineFeed.tsx')).toMatch(/useBrowseScroll\(tab \? `home:/)
+    expect(read('src/components/posts/TimelineFeed.tsx')).toMatch(/useBrowseScroll\(pageKey\(tab, null\)/)
     expect(read('src/components/posts/InfinitePostList.tsx')).toMatch(/useBrowseScroll\(basePath/)
   })
 
