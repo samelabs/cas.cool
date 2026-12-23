@@ -167,7 +167,7 @@ export function MoreIcon(props: IconProps) {
 
 export function FlaskIcon(props: IconProps) {
   return (
-    <svg {...base(props)} viewBox={flask.viewBox}>
+    <svg {...base({ strokeWidth: flask.strokeWidth, ...props })} viewBox={flask.viewBox}>
       {flask.paths.map(d => <path key={d} d={d} />)}
     </svg>
   )
