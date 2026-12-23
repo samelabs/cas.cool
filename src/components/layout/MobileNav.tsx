@@ -135,7 +135,7 @@ function MobileComposer({ hidden, timelinePosted, pathname }: ComposerProps & { 
     <>
       {(!me || me.status === 'active') && (
         <button type="button" ref={trigger} aria-label={t.nav.newPost} aria-haspopup={me ? 'dialog' : undefined} onClick={show}
-          className={cn('fixed right-4 z-[var(--z-nav)] grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-lg shadow-brand/30 transition-[bottom] duration-200 motion-reduce:transition-none md:hidden',
+          className={cn('fixed right-4 z-[var(--z-nav)] grid h-14 w-14 place-items-center rounded-full bg-brand-ink text-white shadow-lg shadow-brand/30 transition-[bottom] duration-200 motion-reduce:transition-none md:hidden',
             hidden ? 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]' : 'bottom-[calc(env(safe-area-inset-bottom)+5.75rem)]')}>
           <PlusIcon className="h-7 w-7" />
         </button>
@@ -154,11 +154,12 @@ function NavIcon({ href, label, active, Icon, badge = 0 }: {
 }) {
   return (
     <TimelineNavLink href={href} aria-label={label} aria-current={active ? 'page' : undefined}
-      className="relative flex h-14 min-w-0 flex-1 items-center justify-center">
+      className="relative flex h-14 min-w-0 flex-1 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-brand-ink focus-visible:-outline-offset-2">
       <span className="relative">
-        <Icon className={cn('h-6 w-6 transition-colors', active ? 'text-brand' : 'text-ink-faint')} />
-        {badge > 0 && <span className="absolute -right-1.5 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-brand px-1 text-xs font-bold text-white ring-2 ring-surface">{badge > 99 ? '99+' : badge}</span>}
+        <Icon className={cn('h-6 w-6 transition-colors', active ? 'text-brand-ink' : 'text-ink')} />
+        {badge > 0 && <span className="absolute -right-1.5 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-brand-ink px-1 text-xs font-bold text-white ring-2 ring-surface">{badge > 99 ? '99+' : badge}</span>}
       </span>
+      {active && <span aria-hidden="true" className="absolute bottom-1 h-1 w-4 rounded-full bg-brand-ink" />}
     </TimelineNavLink>
   )
 }

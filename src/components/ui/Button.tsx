@@ -16,9 +16,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-brand text-white hover:bg-brand-strong active:bg-brand-ink',
+  primary: 'bg-brand-ink text-white hover:brightness-95 active:brightness-90',
   secondary: 'bg-surface border border-line-strong text-ink hover:bg-surface-hover',
-  outline: 'bg-surface border border-brand text-brand hover:bg-brand-tint',
+  outline: 'bg-surface border border-brand-ink text-brand-ink hover:bg-brand-tint',
   ghost: 'text-ink hover:bg-surface-hover',
   danger: 'bg-danger text-white hover:bg-danger-strong',
 }
@@ -48,7 +48,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function button
   const busy = loading || isLoading
   const classes = cn(
     'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors select-none',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
     'disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap',
     VARIANTS[variant],
     SIZES[size],

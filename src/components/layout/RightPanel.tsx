@@ -71,7 +71,7 @@ export async function RightPanel() {
         <Link
           prefetch={false}
           href="/explore"
-          className="block border-t border-line/50 px-4 py-3 text-sm text-brand hover:bg-surface-hover"
+          className="block border-t border-line/50 px-4 py-3 text-sm text-brand-ink hover:bg-surface-hover"
         >
           {t.common.showMore}
         </Link>
