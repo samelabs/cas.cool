@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n'
 import { Button } from '@/components/ui/Button'
 import { Avatar } from '@/components/ui/Avatar'
 import { useToast } from '@/components/ui/Toast'
+import { useAuth } from '@/components/Providers'
 import { VerifiedBadge } from '@/components/icons'
 import { canUploadMedia } from '@/lib/permissions'
 import { postForm, patch } from '@/lib/api-client'
@@ -16,6 +17,7 @@ import type { SafeUser } from '@/lib/types'
 export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
   const router = useRouter()
   const { showToast } = useToast()
+  const { updateOwnProfile } = useAuth()
 
   const [displayName, setDisplayName] = useState(currentUser.displayName ?? '')
   const [bio, setBio] = useState(currentUser.bio ?? '')
@@ -40,7 +42,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
     e.preventDefault()
     setSavingProfile(true)
     try {
-      const result = await patch('/api/me/profile', {
+      await patchUser({
         displayName: displayName.trim() || null,
         bio: bio.trim() || null,
         avatar: avatar.trim() || null,
@@ -48,9 +50,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
         location: location.trim() || null,
         website: website.trim() || null,
       })
-      if (!result.ok) throw new Error(result.error || t.settings.profileSaveFailed)
       showToast(t.settings.profileUpdated, 'success', 2000)
-      router.refresh()
     } catch (err) {
       showToast(err instanceof Error ? err.message : t.errors.somethingWrong, 'error')
     } finally {
@@ -71,10 +71,20 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
     }
   }
 
-  const patchUser = async (patchData: Record<string, string | null>) => {
-    const result = await patch('/api/me/profile', patchData)
-    if (!result.ok) throw new Error(result.error || t.errors.somethingWrong)
-  }
+  const patchUser = useCallback(async (patchData: Partial<Pick<SafeUser, 'displayName' | 'bio' | 'avatar' | 'banner' | 'location' | 'website'>>) => {
+    const result = await patch<{ user: SafeUser }>('/api/me/profile', patchData)
+    if (!result.ok || !result.data?.user) throw new Error(result.error || t.settings.profileSaveFailed)
+    const user = result.data.user
+    // Apply only the public profile fields actually saved in this request,
+    // taking their normalized values from the server response.
+    const fields: typeof patchData = {}
+    for (const key of ['displayName', 'bio', 'avatar', 'banner', 'location', 'website'] as const) {
+      if (key in patchData) fields[key] = user[key]
+    }
+    updateOwnProfile(user.id, fields)
+    router.refresh()
+    return user
+  }, [router, updateOwnProfile])
 
   // ── Banner preview modal lifecycle ──
   // When a file is chosen, create an object URL and open the modal.
@@ -98,8 +108,8 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
       const file = new File([croppedBlob], `banner.${ext}`, { type: mime })
       const url = await uploadFile(file, 'banner')
       if (!url) throw new Error()
-      await patchUser({ banner: url })
-      setBanner(url)
+      const saved = await patchUser({ banner: url })
+      setBanner(saved.banner ?? '')
       showToast(t.settings.bannerUpdated, 'success', 2000)
       // Close after success.
       URL.revokeObjectURL(pendingBannerPreview)
@@ -111,7 +121,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
       setUploadingBanner(false)
       if (bannerInputRef.current) bannerInputRef.current.value = ''
     }
-  }, [pendingBannerPreview, showToast])
+  }, [pendingBannerPreview, showToast, patchUser])
 
   // Cancel: discard the pending file, close modal, revoke object URL.
   const cancelBannerPreview = useCallback(() => {
@@ -246,8 +256,8 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
                     try {
                       const url = await uploadFile(file, 'avatar')
                       if (!url) throw new Error()
-                      await patchUser({ avatar: url })
-                      setAvatar(url)
+                      const saved = await patchUser({ avatar: url })
+                      setAvatar(saved.avatar ?? '')
                       showToast(t.settings.avatarUpdated, 'success', 2000)
                     } catch {
                       showToast(t.settings.avatarUploadFailed, 'error')
