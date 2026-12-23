@@ -164,6 +164,7 @@ async function ExploreResults({ q, searching, userId }: { q: string; searching: 
 
       <InfinitePostList
         basePath={basePath}
+        stableSnapshot={!searching}
         initialPosts={initialPosts}
         initialNextCursor={nextCursor}
         emptyMessage={searching && !users.length && !matchedChemicals.length ? t.explore.noResults(q) : t.explore.noPosts}

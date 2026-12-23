@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@/lib/i18n'
 import Link from 'next/link'
 import useSWRInfinite from 'swr/infinite'
+import { useSWRConfig } from 'swr'
 import { SWRInfiniteSeed } from '@/components/posts/SWRInfiniteSeed'
 import { useBrowseScroll } from '@/components/posts/BrowseStateProvider'
 import { PostCard } from '@/components/posts/PostCard'
@@ -34,6 +35,8 @@ export interface InfinitePostListProps {
   /** SSR-seeded first page for instant render + hydration. */
   initialPosts: SafePost[]
   initialNextCursor: string | null
+  /** A ranked feed's cursors belong to one ordered snapshot. */
+  stableSnapshot?: boolean
   /** Optional empty-state message override. */
   emptyMessage?: string
   /** `'feed'` (default) renders PostCards; `'media'` renders an image grid. */
@@ -52,6 +55,7 @@ function InfinitePostListInner({
   basePath,
   initialPosts,
   initialNextCursor,
+  stableSnapshot = false,
   emptyMessage = t.feed.noPostsYet,
   variant = 'feed',
   replyingTo,
@@ -68,10 +72,22 @@ function InfinitePostListInner({
     [basePath],
   )
 
+  const { cache, mutate: mutatePage } = useSWRConfig()
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
   const { data, error, size, setSize, isValidating, mutate } = useSWRInfinite<Page>(
     getKey,
     fetcher,
-    { revalidateFirstPage: true, revalidateOnFocus: true },
+    {
+      revalidateFirstPage: !stableSnapshot,
+      revalidateOnFocus: !stableSnapshot,
+      revalidateOnReconnect: !stableSnapshot,
+      revalidateIfStale: !stableSnapshot,
+    },
   )
 
   // Expose cache mutation to parent for optimistic updates (e.g. new reply).
@@ -103,13 +119,22 @@ function InfinitePostListInner({
     mutate(
       (pages) => {
         if (!pages) return pages
-        return pages.map((p) =>
+        const next = pages.map((p) =>
           p ? { ...p, posts: p.posts.filter((post) => post.id !== postId) } : p,
         )
+        // The stable snapshot will not auto-refetch on return. Keep its
+        // individual cursor pages consistent with the visible deletion.
+        if (stableSnapshot) {
+          for (let i = 0; i < next.length; i++) {
+            const key = getKey(i, i === 0 ? null : next[i - 1])
+            if (key && next[i]) void mutatePage(key, next[i], { revalidate: false })
+          }
+        }
+        return next
       },
       { revalidate: false },
     )
-  }, [mutate])
+  }, [mutate, stableSnapshot, getKey, mutatePage])
 
   const posts = useMemo<SafePost[]>(() => {
     const all = data ? data.flatMap((p) => (p ? p.posts : [])) : initialPosts
@@ -142,10 +167,28 @@ function InfinitePostListInner({
   const retry = useCallback(async () => {
     if (isValidating || paginationInFlight.current) return
     paginationInFlight.current = true
-    try { await mutate() }
-    catch { /* The same retry action remains available. */ }
+    try {
+      if (!stableSnapshot) {
+        await mutate()
+      } else if (error?.message === 'Invalid cursor.') {
+        // A rejected continuation can no longer resume this snapshot.
+        // Fetch a new first page before discarding the visible old pages.
+        const fresh = await fetcher(basePath)
+        if (!mounted.current) return
+        for (const key of cache.keys()) {
+          if (key.startsWith(basePath + '&cursor=')) cache.delete(key)
+        }
+        await mutatePage(basePath, fresh, { revalidate: false })
+        await mutate([fresh], { revalidate: false })
+        await setSize(1)
+      } else {
+        // A transient continuation failure should retry the missing page,
+        // not rerank the first page beneath the user's current position.
+        await setSize(size)
+      }
+    } catch { /* The same retry action remains available. */ }
     finally { paginationInFlight.current = false }
-  }, [isValidating, mutate])
+  }, [isValidating, mutate, stableSnapshot, error, basePath, cache, mutatePage, setSize, size])
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   const hasLeftViewportRef = useRef(false)
