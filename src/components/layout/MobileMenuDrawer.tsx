@@ -123,7 +123,22 @@ export function MobileMenuDrawer({
         createPortal(
           <dialog ref={dialog} aria-label={t.nav.mobileNavigation} aria-modal="true"
             className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-ink md:hidden backdrop:bg-transparent"
-            onCancel={(event) => { event.preventDefault(); setOpen(false) }}>
+            onCancel={(event) => { event.preventDefault(); setOpen(false) }}
+            onKeyDown={(event) => {
+              // Mobile WebKit may skip links under its default keyboard
+              // navigation preference. The explicit menu tab order is
+              // limited to this modal, not browser or app shortcuts.
+              if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'))
+                .filter((item) => item.tabIndex >= 0 && item.getClientRects().length > 0)
+              if (!items.length) return
+              const index = items.findIndex((item) => item === document.activeElement)
+              const next = index < 0
+                ? (event.shiftKey ? items.length - 1 : 0)
+                : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length
+              event.preventDefault()
+              items[next].focus()
+            }}>
           {/* Backdrop — click to close */}
           <div
             className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
