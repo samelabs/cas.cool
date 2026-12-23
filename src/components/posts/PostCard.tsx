@@ -233,8 +233,8 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
           <Avatar src={author.avatar} name={displayName} username={author.username} size="md" className="opacity-50" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-x-1.5 text-sm">
-              <span className="font-semibold text-ink-muted">{displayName}</span>
-              <span className="text-ink-faint">@{author.username}</span>
+              <span title={displayName} className="min-w-0 truncate font-semibold text-ink-muted">{displayName}</span>
+              <span title={`@${author.username}`} className="min-w-0 truncate text-ink-faint">@{author.username}</span>
             </div>
             <p className="mt-1 text-base italic leading-relaxed text-ink-faint">
               {t.postCard.deleted}
@@ -267,24 +267,24 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
               profile. */}
 
           <div className="relative flex items-center gap-x-1.5 gap-y-0.5 text-sm">
-            <Link href={`/u/${author.username}`} prefetch={false} className="relative z-10 font-semibold text-ink hover:underline">
+            <Link href={`/u/${author.username}`} prefetch={false} title={displayName} className="relative z-10 min-w-0 truncate font-semibold text-ink hover:underline">
               {displayName}
             </Link>
-            {author.verificationStatus === 'verified' && <VerifiedBadge className="h-4 w-4 text-brand" />}
-            <Link href={`/u/${author.username}`} prefetch={false} className="relative z-10 text-ink-muted hover:underline">
+            {author.verificationStatus === 'verified' && <VerifiedBadge className="h-4 w-4 shrink-0 text-brand" />}
+            <Link href={`/u/${author.username}`} prefetch={false} title={`@${author.username}`} className="relative z-10 min-w-0 max-w-[40%] shrink-0 truncate text-ink-muted hover:underline">
               @{author.username}
             </Link>
             {/* Original time hidden when edited — the edit marker below
                 content carries the timestamp in that case. */}
             {!post.editedAt && (
               <>
-                <span className="text-ink-faint">·</span>
-                <span className="text-ink-muted">
+                <span className="shrink-0 text-ink-faint">·</span>
+                <span className="shrink-0 text-ink-muted">
                   <CardTimestamp date={post.createdAt} />
                 </span>
               </>
             )}
-            <div className="ml-auto">
+            <div className="ml-auto shrink-0">
               <PostMenu post={post} onDeleted={onDeleted} />
             </div>
           </div>
@@ -382,14 +382,15 @@ export const PostCard = memo(function PostCard({ post, hideComment, replyingTo, 
                 <Link
                   href={`/u/${post.quotedPost.author.username}`}
                   prefetch={false}
-                  className="relative z-10 font-semibold text-ink hover:underline"
+                  title={post.quotedPost.author.displayName || post.quotedPost.author.username}
+                  className="relative z-10 min-w-0 truncate font-semibold text-ink hover:underline"
                 >
                   {post.quotedPost.author.displayName || post.quotedPost.author.username}
                 </Link>
-                {post.quotedPost.author.verificationStatus === 'verified' && <VerifiedBadge className="h-3.5 w-3.5 text-brand" />}
-                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} className="relative z-10 text-ink-faint hover:underline">@{post.quotedPost.author.username}</Link>
-                <span className="text-ink-faint">·</span>
-                <span className="text-ink-faint"><CardTimestamp date={post.quotedPost.createdAt} /></span>
+                {post.quotedPost.author.verificationStatus === 'verified' && <VerifiedBadge className="h-3.5 w-3.5 shrink-0 text-brand" />}
+                <Link href={`/u/${post.quotedPost.author.username}`} prefetch={false} title={`@${post.quotedPost.author.username}`} className="relative z-10 min-w-0 max-w-[40%] shrink-0 truncate text-ink-faint hover:underline">@{post.quotedPost.author.username}</Link>
+                <span className="shrink-0 text-ink-faint">·</span>
+                <span className="shrink-0 text-ink-faint"><CardTimestamp date={post.quotedPost.createdAt} /></span>
               </div>
               {post.quotedPost.content && (
                 <p className="mt-1 whitespace-pre-wrap break-words text-base leading-relaxed text-ink-muted">
