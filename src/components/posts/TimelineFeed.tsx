@@ -506,12 +506,13 @@ function TimelineFeedInner({
 
   const retry = useCallback(async () => {
     if (paginationInFlight.current || isValidating || refreshInFlight.current) return
-    if (tab === 'foryou') {
-      // A failed/expired snapshot needs a new page one, not more old cursors.
+    if (tab === 'foryou' && error?.message === 'Invalid cursor.') {
+      // Only a rejected snapshot needs a new first page. A temporary
+      // continuation failure should retain its pages and retry that cursor.
       await refreshNewPosts()
       return
     }
-    const pending = mutate()
+    const pending = tab === 'foryou' ? setSize(size) : mutate()
     paginationInFlight.current = pending
     try {
       await pending
@@ -520,7 +521,7 @@ function TimelineFeedInner({
     } finally {
       if (paginationInFlight.current === pending) paginationInFlight.current = null
     }
-  }, [tab, isValidating, mutate, refreshNewPosts])
+  }, [tab, isValidating, error, size, setSize, mutate, refreshNewPosts])
 
   useEffect(() => {
     const target = sentinelRef.current
