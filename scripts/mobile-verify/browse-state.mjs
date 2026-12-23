@@ -118,6 +118,28 @@ async function runEngine(engineName, engine) {
 
   // ── A. detail → back ──
   await login(page, VIEWER)
+  check('Default feed is For you', await page.getByRole('button', { name: 'For you', exact: true }).getAttribute('aria-pressed') === 'true')
+  // Mobile navigation must own keyboard focus while its native modal is open.
+  const menuTrigger = page.getByRole('button', { name: 'Open menu' })
+  await menuTrigger.focus()
+  await page.keyboard.press('Enter')
+  const menuDialog = page.locator('dialog:modal').filter({ has: page.getByRole('button', { name: 'Close menu' }) })
+  await menuDialog.waitFor()
+  check('Menu focuses its close action', await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Close menu')
+  await page.keyboard.press('Tab')
+  check('Menu keyboard focus stays in the modal', await page.evaluate(() => !!document.activeElement?.closest('dialog:modal')))
+  check('Menu Tab reaches the profile link', await page.evaluate(() => document.activeElement?.getAttribute('href')?.startsWith('/u/') === true))
+  await page.keyboard.press('Shift+Tab')
+  check('Menu Shift+Tab returns to close', await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Close menu')
+  await page.keyboard.press('Shift+Tab')
+  check('Menu wraps from first to last', await page.evaluate(() => document.activeElement?.textContent?.trim()) === 'Log out')
+  await page.keyboard.press('Tab')
+  check('Menu wraps from last to first', await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Close menu')
+  await page.keyboard.press('Escape')
+  await menuDialog.waitFor({ state: 'detached' })
+  check('Menu restores focus after Escape', await page.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'Open menu')
+  await page.getByRole('button', { name: 'Latest', exact: true }).click()
+  await page.waitForSelector('main article')
   await page.waitForTimeout(1200)
 
   // Hold the first Following page while the user switches tabs and leaves.
@@ -302,6 +324,36 @@ async function runPullCLS() {
     }
   })
   await login(page, VIEWER)
+  const loaded = await scrollToPages(page, 40)
+  check('F0 recommendation can paginate', loaded >= 40)
+  await scrollToY(page, 0)
+  await page.waitForTimeout(400)
+  const recRequests = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/posts?tab=foryou')) recRequests.push(r.url())
+  })
+  // Delay a genuine first-page response to exercise repeated home activation
+  // against the same in-flight request, not two independent refreshes.
+  const firstPage = '**/api/posts?tab=foryou&take=20'
+  await page.route(firstPage, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await route.continue()
+  })
+  const home = page.locator('nav.mobile-bottom-nav a[href="/"]')
+  const response = page.waitForResponse((r) => r.url().endsWith('/api/posts?tab=foryou&take=20') && r.ok())
+  await home.click()
+  await home.click()
+  const fresh = await (await response).json()
+  await page.waitForTimeout(600)
+  check('F1 recommendation refresh requests only page one once (no since)', recRequests.length === 1 && recRequests[0].endsWith('tab=foryou&take=20'))
+  check('F1a recommendation refresh discards old cursor pages', await countCards(page) === fresh.posts.length)
+  await page.unroute(firstPage)
+  if (fresh.nextCursor) {
+    await scrollToPages(page, fresh.posts.length + 1)
+    check('F1b next page uses new opaque cursor', recRequests.some((url) => new URL(url).searchParams.get('cursor') === fresh.nextCursor))
+  }
+  await page.getByRole('button', { name: 'Latest', exact: true }).click()
+  await page.waitForSelector('main article')
   await scrollToY(page, 0)
   await page.waitForTimeout(800)
 

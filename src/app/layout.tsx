@@ -6,6 +6,7 @@ import Providers from '@/components/Providers'
 import Analytics from '@/components/Analytics'
 import { t } from '@/lib/i18n'
 import { getSiteConfig } from '@/lib/site'
+import flask from '@/lib/brand/flask.json'
 
 // A stable request-scoped server reference, serialized once through Providers.
 const getRenderEpoch = cache(() => Date.now())
@@ -25,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#10b981',
+  themeColor: flask.color,
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',

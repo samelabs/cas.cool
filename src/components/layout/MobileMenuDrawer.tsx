@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
+import { TimelineNavLink } from './TimelineNavLink'
 import { usePathname } from 'next/navigation'
 import { Avatar } from '@/components/ui/Avatar'
 import { useAuth } from '@/components/Providers'
@@ -34,6 +35,9 @@ export function MobileMenuDrawer({
   currentUser,
 }: MobileMenuDrawerProps) {
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const pathname = usePathname()
   const { logout } = useAuth()
   const { notificationCount, messageCount } = useBadges()
@@ -46,24 +50,30 @@ export function MobileMenuDrawer({
     setOpen(false)
   }
 
-  // Lock body scroll when open
+  // Modal navigation shares the composer's native top-layer behavior:
+  // keyboard and pointer focus cannot leak into the underlying timeline.
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden'
-      return () => {
-        document.body.style.overflow = ''
-      }
+    const el = dialog.current
+    if (!open || !el) return
+    const triggerEl = trigger.current
+    const feed = document.getElementById('feed-scroller')
+    const previousBodyOverflow = document.body.style.overflow
+    const previousFeedOverflow = feed?.style.overflowY ?? ''
+    document.body.style.overflow = 'hidden'
+    if (feed) feed.style.overflowY = 'hidden'
+    el.showModal()
+    closeButton.current?.focus({ preventScroll: true })
+    const desktop = window.matchMedia('(min-width: 768px)')
+    const onResize = () => { if (desktop.matches) setOpen(false) }
+    onResize()
+    desktop.addEventListener('change', onResize)
+    return () => {
+      desktop.removeEventListener('change', onResize)
+      if (el.open) el.close()
+      document.body.style.overflow = previousBodyOverflow
+      if (feed) feed.style.overflowY = previousFeedOverflow
+      if (triggerEl?.isConnected) triggerEl.focus({ preventScroll: true })
     }
-  }, [open])
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
   const items = [
@@ -88,6 +98,9 @@ export function MobileMenuDrawer({
       {/* Avatar trigger */}
       <button
         type="button"
+        ref={trigger}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen(true)}
         aria-label={t.nav.openMenu}
         className="flex items-center rounded-full active:scale-95 transition-transform"
@@ -108,7 +121,24 @@ export function MobileMenuDrawer({
       {open &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-[60] md:hidden">
+          <dialog ref={dialog} aria-label={t.nav.mobileNavigation} aria-modal="true"
+            className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-ink md:hidden backdrop:bg-transparent"
+            onCancel={(event) => { event.preventDefault(); setOpen(false) }}
+            onKeyDown={(event) => {
+              // Mobile WebKit may skip links under its default keyboard
+              // navigation preference. The explicit menu tab order is
+              // limited to this modal, not browser or app shortcuts.
+              if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'))
+                .filter((item) => item.tabIndex >= 0 && item.getClientRects().length > 0)
+              if (!items.length) return
+              const index = items.findIndex((item) => item === document.activeElement)
+              const next = index < 0
+                ? (event.shiftKey ? items.length - 1 : 0)
+                : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length
+              event.preventDefault()
+              items[next].focus()
+            }}>
           {/* Backdrop — click to close */}
           <div
             className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
@@ -129,6 +159,7 @@ export function MobileMenuDrawer({
               </div>
               <button
                 type="button"
+                ref={closeButton}
                 onClick={() => setOpen(false)}
                 aria-label={t.nav.closeMenu}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink active:scale-90"
@@ -168,10 +199,12 @@ export function MobileMenuDrawer({
                 const active = isActive(item.href)
                 const { Icon } = item
                 return (
-                  <Link
-                    prefetch={false}
+                  <TimelineNavLink
                     key={item.label}
                     href={item.href}
+                    onClick={(event) => {
+                      if (active && item.href === '/' && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setOpen(false)
+                    }}
                     className={cn(
                       'flex items-center gap-4 rounded-xl px-3 py-3 text-base transition-colors',
                       active
@@ -188,7 +221,7 @@ export function MobileMenuDrawer({
                       )}
                     </span>
                     {item.label}
-                  </Link>
+                  </TimelineNavLink>
                 )
               })}
             </div>
@@ -206,7 +239,7 @@ export function MobileMenuDrawer({
               </button>
             </div>
           </nav>
-          </div>,
+          </dialog>,
           document.body
         )}
     </>

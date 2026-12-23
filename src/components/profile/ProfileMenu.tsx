@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import { MoreIcon } from '@/components/icons'
 import { t } from '@/lib/i18n'
 import { useReport } from '@/components/ReportDialog'
 import type { SafeUser } from '@/lib/types'
@@ -21,13 +22,14 @@ export function ProfileMenu({
   const { openReport } = useReport()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent | TouchEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
     }
-    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus() } }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('touchstart', onDown, { passive: true })
     document.addEventListener('keydown', onEsc)
@@ -53,15 +55,13 @@ export function ProfileMenu({
     <div ref={ref} className="relative ml-auto shrink-0">
       <button
         type="button"
+        ref={trigger}
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="grid h-9 w-9 place-items-center rounded-full text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
+        className="glass-surface grid size-11 place-items-center rounded-full text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
         aria-label={t.common.moreOptions}
       >
-        <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5">
-          <circle cx="5" cy="12" r="2" />
-          <circle cx="12" cy="12" r="2" />
-          <circle cx="19" cy="12" r="2" />
-        </svg>
+        <MoreIcon className="size-5" />
       </button>
 
       {open && (

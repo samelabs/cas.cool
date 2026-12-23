@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { TimelineNavLink } from './TimelineNavLink'
 import { usePathname } from 'next/navigation'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/cn'
@@ -80,8 +81,7 @@ export function Sidebar({ currentUser: userProp, needsDocuments = false }: Sideb
   return (
     <nav className="flex h-full w-full flex-col gap-0.5 py-1 pl-2 pr-1 xl:px-3">
       {/* Logo */}
-      <Link
-        prefetch={false}
+      <TimelineNavLink
         href="/"
         className="mb-2 flex items-center justify-center rounded-full px-2 py-3 text-brand transition-colors hover:bg-surface-hover xl:justify-start xl:gap-2"
         title={site.name}
@@ -90,15 +90,14 @@ export function Sidebar({ currentUser: userProp, needsDocuments = false }: Sideb
         <span className="hidden text-xl font-extrabold tracking-tight xl:inline">
           <BrandWordmark />
         </span>
-      </Link>
+      </TimelineNavLink>
 
       {/* Nav items */}
       {items.map((item) => {
         const active = isActive(item)
         const { Icon } = item
         return (
-          <Link
-            prefetch={false}
+          <TimelineNavLink
             key={item.label}
             href={item.href}
             aria-label={item.label}
@@ -127,7 +126,7 @@ export function Sidebar({ currentUser: userProp, needsDocuments = false }: Sideb
               )}
             </span>
             <span className="hidden xl:inline">{item.label}</span>
-          </Link>
+          </TimelineNavLink>
         )
       })}
 

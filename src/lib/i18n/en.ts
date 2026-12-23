@@ -195,6 +195,7 @@ export const en = {
 
   // ─── Feed / Timeline ───────────────────────────────────
   feed: {
+    forYou: 'For you',
     latest: 'Latest',
     following: 'Following',
     noPostsYet: 'No posts yet',
@@ -203,6 +204,7 @@ export const en = {
     forYouEmptyHint: 'Be the first to share something.',
     failedToLoad: 'Failed to load posts.',
     failedToRefresh: 'Could not refresh the feed.',
+    refreshing: 'Refreshing feed…',
     loadMore: 'Load more posts',
     timelineNavigation: 'Timeline',
     nothingHereYet: 'Nothing here yet',
@@ -282,9 +284,8 @@ export const en = {
   // ─── Explore / Search ──────────────────────────────────
   explore: {
     title: 'Explore',
-    trendingChemicals: 'Trending Chemicals',
-    noTrending: 'No trending chemicals yet.',
-    trending: (i: number) => `#${i} · Trending`,
+    discovery: { week: 'Trending this week', month: 'Trending this month', popular: 'Popular topics' },
+    noTrending: 'No chemical discussions yet.',
     people: 'People',
     searchPlaceholder: 'Search posts, CAS numbers, chemicals…',
     sidebarSearchPlaceholder: 'Search chemicals, CAS, people',

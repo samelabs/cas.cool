@@ -6,6 +6,28 @@ versioned releases; a restart or redeploy of the same version does not create
 a new release. See the [release runbook](deploy/RELEASE.md) for versioning,
 tagging and deployment.
 
+## [1.2.4] — 2026-12-23
+
+- Home opens on For you, balancing recent posts, engagement and different
+  authors. A temporary page failure retries the same continuation without
+  discarding posts already loaded. Latest stays chronological and Following stays available to members.
+  Tapping Home again refreshes the feed; cancelling a pull leaves it in place.
+- Explore makes authorized search available while posts load. Chemical topics
+  reflect recent discussion, looking back 7 days, then 30, before showing
+  clearly labelled all-time Popular topics when no recent topics are available.
+- Mobile publish and reply controls stay within reach while editing. Floating
+  controls share a readable glass treatment. Cancelling returns to the feed;
+  returning from a post preserves the recommendation list and scroll position.
+- Long names fit the feed and profile. Saved profile details update across the
+  site without overwriting unrelated images; an invalid website is flagged
+  before saving. Browser, app and social preview marks use the same flask.
+- REST and MCP still default to Latest. For you clients should pass the
+  returned continuation unchanged, even after a short page. Older chronological
+  continuations are accepted. After rolling back to 1.2.3, restart a For you
+  request from page one instead of reusing a 1.2.4 continuation.
+- No schema migration, dependency change or media move. The previous 1.2.3
+  build remains the same-schema rollback target after retained-artifact checks.
+
 ## [1.2.3] — 2026-12-21
 
 - On mobile, the feed shows a floating publish button and a full-screen

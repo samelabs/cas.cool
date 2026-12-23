@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { t } from '@/lib/i18n'
-import Link from 'next/link'
+import { TimelineNavLink } from '@/components/layout/TimelineNavLink'
 import { getCurrentUser } from '@/lib/auth'
 import { TimelineFeed } from '@/components/posts/TimelineFeed'
 import { MobileMenuDrawer } from '@/components/layout/MobileMenuDrawer'
@@ -23,7 +23,7 @@ export default async function HomePage({
     getCurrentUser(),
     searchParams,
   ])
-  const tab = searchTab.tab === 'following' ? 'following' : 'latest'
+  const tab = searchTab.tab === 'following' || searchTab.tab === 'latest' ? searchTab.tab : 'foryou'
 
   if (!me && tab === 'following') redirect('/login')
 
@@ -31,7 +31,7 @@ export default async function HomePage({
   // Home feed always loads the initial page (page 0); deep cursors belong to
   // client-driven infinite pagination, never SSR-injected into page 0 cache keys.
   const feedResult = await getTimelinePage({
-    tab: tab === 'following' ? 'following' : 'latest',
+    tab,
     userId: me?.id,
   })
 
@@ -62,12 +62,12 @@ export default async function HomePage({
 
           {/* Centered brand while the sidebar shows no wordmark. */}
           <div className="flex flex-1 justify-center">
-            <Link href="/" className="flex items-center gap-1.5">
+            <TimelineNavLink className="flex items-center gap-1.5">
               <FlaskIcon className="h-5 w-5 text-brand" />
               <span className="text-lg font-extrabold tracking-tight text-brand">
                 <BrandWordmark />
               </span>
-            </Link>
+            </TimelineNavLink>
           </div>
 
           {/* Right spacer to balance the avatar on mobile */}

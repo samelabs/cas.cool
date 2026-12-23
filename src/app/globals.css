@@ -16,8 +16,8 @@
 
   /* Text */
   --color-ink: #1e293b;
-  --color-ink-muted: #64748b;
-  --color-ink-faint: #94a3b8;
+  --color-ink-muted: #415167;
+  --color-ink-faint: #596b80;
 
   /* Lines */
   --color-line: #e2e8f0;
@@ -46,6 +46,7 @@
 
 :root {
   color-scheme: light;
+  --glass-fill: 76%;
 
   /* Z-index scale — documented, single source of truth.
      Usage: z-[var(--z-popover)] or via Tailwind arbitrary value. */
@@ -211,7 +212,7 @@ body {
   background-color: var(--color-surface);
   padding: 0.625rem 0.75rem;
   color: var(--color-ink);
-  font-size: 0.9375rem;
+  font-size: 1rem;
   outline: none;
 }
 
@@ -243,18 +244,33 @@ body {
   }
 }
 
-/* iOS Liquid Glass–style floating capsule (light theme) — material AND
-   geometry in one place. Both mobile bottom navs (shell MobileNav and the
-   (auth) layout nav) render through this utility only; do not re-state the
-   capsule classes at call sites.
-   Chrome-grade recipe per Apple HIG "Liquid Glass" / WWDC25 session 219:
-   - geometry: centered floating pill, one 0.75rem gap above the home bar
-   - backdrop: blur + saturation boost (colors behind read richer through glass)
-   - fill: ~55% white base, plus a radial gradient denser at the perimeter
-     (edge lightening — the single most identifiable Liquid Glass cue)
-   - specular: bright hairline on the top edge, dimmer on the remaining rim
-   - depth: two-layer soft shadow (contact + ambient) */
+/* Floating controls only. Content stays on opaque reading surfaces.
+   The opaque default works without backdrop-filter. The translucent fill
+   has a luminance floor so icons remain readable over dark media. */
+@utility glass-surface {
+  background-color: var(--color-surface);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 14%, transparent),
+    inset 0 2px 0 rgb(255 255 255 / 0.76),
+    0 4px 16px color-mix(in srgb, var(--color-ink) 9%, transparent);
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: color-mix(in srgb, var(--color-surface) var(--glass-fill), transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    backdrop-filter: blur(16px) saturate(135%);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    background-color: var(--color-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Shell and auth navigation share geometry; reply & compose controls
+   reuse just the material, never the fixed position or dimensions. */
 @utility glass-capsule {
+  @apply glass-surface;
   position: fixed;
   bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
   left: 50%;
@@ -267,18 +283,13 @@ body {
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: 9999px;
-  background-color: rgb(255 255 255 / 0.55);
-  background-image: radial-gradient(
-    120% 120% at 50% 38%,
-    rgb(255 255 255 / 0.20) 0%,
-    rgb(255 255 255 / 0.34) 100%
-  );
-  backdrop-filter: blur(24px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 0 rgb(255 255 255 / 0.85),
-    inset 0 0 0 1px rgb(255 255 255 / 0.35),
-    0 1px 3px rgb(15 23 42 / 0.08),
-    0 12px 32px rgb(15 23 42 / 0.14);
+}
+
+/* Four destinations occupy the available width evenly without growing
+   the auth screen's two-destination capsule or changing its vertical
+   geometry (the FAB and reply bar depend on that geometry). */
+.mobile-bottom-nav {
+  width: min(calc(100% - 2rem), 20rem);
 }
 
 /* Hide the mobile bottom nav while the reply bar is expanded to prevent

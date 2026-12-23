@@ -14,9 +14,8 @@ import { ReplyEditor, type ReplyEditorProps } from '@/components/posts/ReplyEdit
  * Expanded state: full textarea + submit.
  *
  * Layout notes:
- * - The outer wrapper is `fixed inset-x-0` (full viewport width) purely for
- *   anchoring; the visible bar lives inside an `mx-auto max-w-[600px]`
- *   container so it can never exceed the app's content column.
+ * - The outer wrapper is fixed full-width purely for anchoring; the visible
+ *   capsule and expanded editor use the content column minus its side gutters.
  * - The textarea uses a 16px font so iOS Safari does not auto-zoom on focus.
  * - When expanded we track the soft keyboard via the VisualViewport API.
  *   State updates are throttled through requestAnimationFrame so the bar
@@ -30,6 +29,7 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
   // Top edge of the bar in layout-viewport px while the keyboard is open
   // (null = keyboard closed, bar stays in its default slot).
   const [anchorTopPx, setAnchorTopPx] = useState<number | null>(null)
+  const [availableHeight, setAvailableHeight] = useState<number | null>(null)
 
   // Lift the bar onto the soft keyboard. One standard geometric truth, no
   // browser-model branching: visualViewport.offsetTop + height IS where the
@@ -63,9 +63,11 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
     if (maxVhRef.current - vv.height > KEYBOARD_MIN) {
       const keyboardTop = vv.offsetTop + vv.height
       const barH = barRef.current?.offsetHeight ?? 0
-      setAnchorTopPx(Math.round(keyboardTop - barH))
+      setAvailableHeight(Math.max(0, Math.floor(vv.height - 16)))
+      setAnchorTopPx(Math.round(Math.max(vv.offsetTop + 8, keyboardTop - barH - 8)))
     } else {
       setAnchorTopPx(null)
+      setAvailableHeight(null)
     }
   }, [])
 
@@ -127,15 +129,16 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
   const closeBar = () => {
     setExpanded(false)
     setAnchorTopPx(null)
+    setAvailableHeight(null)
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }
 
   return (
     <>
-    <div aria-hidden className="md:hidden" style={{ height: barHeight }} />
+    <div aria-hidden className="md:hidden" style={{ height: barHeight + 8 }} />
     <div
       ref={barRef}
-      className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-40 md:hidden"
+      className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-40 md:hidden"
       style={anchorTopPx != null ? { top: `${anchorTopPx}px`, bottom: 'auto' } : undefined}
     >
       <button
@@ -147,16 +150,17 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
         aria-expanded={expanded}
         aria-controls={editorId}
         className={cn(
-          'mx-auto min-h-12 w-full max-w-[600px] items-center gap-3 border-t border-line bg-surface/95 px-4 py-2.5 text-left backdrop-blur-lg',
+          'glass-surface mx-auto min-h-12 w-[calc(100%_-_2rem)] max-w-[568px] items-center gap-3 rounded-full px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-brand',
           expanded ? 'hidden' : 'flex',
         )}
       >
         <Avatar src={author.avatar} name={author.displayName || author.username} username={author.username} size="sm" />
-        <span className="min-w-0 flex-1 truncate rounded-xl border border-line-strong bg-surface-hover px-3 py-2 text-base text-ink-muted">
+        <span className="min-w-0 flex-1 truncate py-1 text-base text-ink-muted">
           {prompt}
         </span>
       </button>
-      <div id={editorId} hidden={!expanded} className="mx-auto w-full max-w-[600px] border-t border-line bg-surface p-3">
+      <div id={editorId} hidden={!expanded} className="glass-surface mx-auto w-[calc(100%_-_2rem)] max-w-[568px] overflow-y-auto overscroll-contain rounded-3xl p-3"
+        style={availableHeight != null ? { maxHeight: availableHeight } : undefined}>
         {expanded && <ReplyEditor target={target} author={author} composer={composer} onClose={closeBar} />}
       </div>
     </div>

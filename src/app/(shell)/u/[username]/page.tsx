@@ -6,7 +6,7 @@ import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
 import { getCurrentUser } from '@/lib/auth'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
-import { VerifiedBadge, MapPinIcon, LinkIcon, CalendarIcon } from '@/components/icons'
+import { VerifiedBadge, MapPinIcon, LinkIcon, CalendarIcon, ChevronLeftIcon } from '@/components/icons'
 import FollowButton from '@/components/profile/FollowButton'
 import ProfileLogoutButton from '@/components/profile/ProfileLogoutButton'
 import { InfinitePostList } from '@/components/posts/InfinitePostList'
@@ -110,7 +110,7 @@ export default async function ProfilePage({
 
   // Parallel: follow-check + feed
   const [isFollowing, feedData] = await Promise.all([
-    me ? checkFollow(me.id, user.id) : Promise.resolve(false),
+    me && !isSelf ? checkFollow(me.id, user.id) : Promise.resolve(false),
     tab === 'likes'
       ? getTimelinePage({ tab: 'latest', likedBy: user.id, userId: me?.id, take: PUBLIC_BROWSE_PAGE_SIZE }).then((result) => ({
           posts: result.posts,
@@ -144,21 +144,19 @@ export default async function ProfilePage({
     <>
       <header className="sticky top-0 z-30 border-b border-line bg-surface/80 px-4 backdrop-blur-md">
         <div className="flex h-[53px] items-center gap-4">
-          <PublicBackLink className="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-surface-hover/70">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-              <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
-            </svg>
+          <PublicBackLink className="glass-surface grid size-11 shrink-0 place-items-center rounded-full hover:bg-surface-hover/70">
+            <ChevronLeftIcon className="size-5" />
           </PublicBackLink>
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-1 truncate text-lg font-extrabold text-ink">
-              {displayName}
-              {user.verificationStatus === 'verified' && <VerifiedBadge className="h-4 w-4 text-brand" />}
+          <div className="min-w-0 flex-1">
+            <h1 className="flex items-center gap-1 text-lg font-bold text-ink">
+              <span className="truncate">{displayName}</span>
+              {user.verificationStatus === 'verified' && <VerifiedBadge className="size-4 shrink-0 text-brand" />}
             </h1>
             <p className="text-xs text-ink-muted">
               {t.common.postsCount(user._count?.posts ?? 0, formatNumber(user._count?.posts ?? 0))}
             </p>
           </div>
-          <ProfileMenu user={user} isSelf={isSelf} />
+          <ProfileMenu key={user.id} user={user} isSelf={isSelf} />
         </div>
       </header>
 
@@ -172,14 +170,15 @@ export default async function ProfilePage({
 
       {/* Identity row */}
       <div className="px-4">
-        <div className="-mt-16 flex items-end justify-between">
+        <div className="-mt-12 flex items-end justify-between gap-2">
           <Avatar
             src={user.avatar}
             name={displayName}
             username={user.username}
             size="xl"
+            className="ring-2 ring-surface"
           />
-          <div className="mb-3 flex gap-2">
+          <div className="mb-1 flex min-w-0 flex-wrap justify-end gap-2">
             {isSelf ? (
               <>
                 <Button href="/settings" variant="secondary" size="sm">
@@ -192,11 +191,12 @@ export default async function ProfilePage({
                 <Link
                   prefetch={false}
                   href={`/messages/new?to=${user.id}`}
-                  className="inline-flex h-9 items-center justify-center rounded-full bg-surface px-4 text-sm font-semibold text-ink ring-1 ring-line-strong transition-colors hover:bg-surface-hover"
+                  className="inline-flex h-9 items-center justify-center rounded-full border border-line-strong bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface-hover"
                 >
                   {t.profile.message}
                 </Link>
                 <FollowButton
+                  key={user.id}
                   targetUser={user}
                   initialFollowing={isFollowing}
                   size="sm"
@@ -208,18 +208,18 @@ export default async function ProfilePage({
 
         <div className="mt-3">
           <div className="flex items-center gap-1">
-            <h2 className="text-xl font-extrabold text-ink">{displayName}</h2>
-            {user.verificationStatus === 'verified' && <VerifiedBadge className="h-5 w-5 text-brand" />}
+            <h2 className="min-w-0 wrap-anywhere text-xl font-bold text-ink">{displayName}</h2>
+            {user.verificationStatus === 'verified' && <VerifiedBadge className="size-5 shrink-0 text-brand" />}
           </div>
-          <p className="text-ink-muted">@{user.username}</p>
+          <p className="wrap-anywhere text-ink-muted">@{user.username}</p>
 
-          {user.bio && <p className="mt-3 whitespace-pre-wrap text-base text-ink">{user.bio}</p>}
+          {user.bio && <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-base text-ink">{user.bio}</p>}
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-faint">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
             {user.location && (
-              <span className="inline-flex items-center gap-1">
-                <MapPinIcon className="h-4 w-4" />
-                {user.location}
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                <MapPinIcon className="size-4 shrink-0" />
+                <span className="wrap-anywhere">{user.location}</span>
               </span>
             )}
             {user.website && (
@@ -227,10 +227,10 @@ export default async function ProfilePage({
                 href={user.website}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-brand hover:underline"
+                className="inline-flex min-w-0 max-w-full items-center gap-1 text-brand-ink hover:underline"
               >
-                <LinkIcon className="h-4 w-4" />
-                {user.website.replace(/^https?:\/\//, '')}
+                <LinkIcon className="size-4 shrink-0" />
+                <span className="truncate">{user.website.replace(/^https?:\/\//, '')}</span>
               </a>
             )}
             <span className="inline-flex items-center gap-1">
@@ -239,7 +239,7 @@ export default async function ProfilePage({
             </span>
           </div>
 
-          <div className="mt-3 flex gap-5 text-sm">
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <span>
               <span className="font-bold text-ink">
                 {formatNumber(user._count?.following ?? 0)}
@@ -257,13 +257,14 @@ export default async function ProfilePage({
       </div>
 
       {/* Tabs */}
-      <nav className="mt-4 flex border-b border-line">
+      <nav aria-label="Profile posts" className="mt-4 flex border-b border-line">
         {TABS.map((t) => {
           const active = tab === t.id
           return (
             <Link
               key={t.id}
               prefetch={false}
+              aria-current={active ? 'page' : undefined}
               href={`/u/${user.username}?tab=${t.id}`}
               className={cn(
                 'relative flex-1 py-4 text-center text-base font-semibold transition-colors hover:bg-surface-hover',

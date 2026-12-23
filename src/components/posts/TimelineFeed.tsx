@@ -4,13 +4,15 @@ import { scrollToY } from '@/lib/scroll-context'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@/lib/i18n'
 import useSWRInfinite from 'swr/infinite'
+import { useSWRConfig } from 'swr'
 import { SWRInfiniteSeed } from '@/components/posts/SWRInfiniteSeed'
 import { PostCard } from '@/components/posts/PostCard'
 import TimelineTopBar from '@/components/posts/TimelineTopBar'
 import { FlaskIcon } from '@/components/icons'
 import { cn } from '@/lib/cn'
 import { FEED_PAGE_SIZE } from '@/lib/feed-constants'
-import { usePullToRefresh } from '@/lib/usePullToRefresh'
+import { PULL_REFRESH_THRESHOLD, usePullToRefresh } from '@/lib/usePullToRefresh'
+import { useTimelineRefresh } from '@/components/layout/TimelineActionsContext'
 import { useBrowseScroll } from '@/components/posts/BrowseStateProvider'
 import type { SafePost } from '@/lib/types'
 import { useToast } from '@/components/ui/Toast'
@@ -37,11 +39,11 @@ const fetcher = (url: string): Promise<Page> => swrFetcher<Page>(url)
 export interface TimelineFeedProps {
   initialPosts: SafePost[]
   initialNextCursor: string | null
-  initialTab: 'latest' | 'following'
+  initialTab: TabId
   isLoggedIn: boolean
 }
 
-type TabId = 'latest' | 'following'
+type TabId = 'foryou' | 'latest' | 'following'
 
 // ─── Pull-to-refresh indicator ──────────────────────────────
 
@@ -66,23 +68,24 @@ function PullIndicator({
   if (pullDistance === 0 && !isRefreshing) return null
 
   const progress = Math.min(pullDistance / threshold, 1)
-  const drop = isRefreshing ? 8 : progress * 8
+  const drop = isRefreshing ? 32 : pullDistance
 
   return (
     <div
       className="pointer-events-none fixed left-1/2 top-16 z-40 -translate-x-1/2"
-      aria-hidden
     >
+      {isRefreshing && <span role="status" className="sr-only">{t.feed.refreshing}</span>}
       <div
-        className="grid h-9 w-9 place-items-center rounded-full bg-surface shadow-md ring-1 ring-line"
+        aria-hidden
+        className={cn('grid h-9 w-9 place-items-center rounded-full bg-surface shadow-md ring-1 ring-line',
+          !isPulling && 'transition-[transform,opacity] duration-200 motion-reduce:transition-none')}
         style={{
           opacity: isRefreshing ? 1 : Math.max(progress, 0.15),
           transform: `translateY(${drop}px)`,
-          transition: isPulling || isRefreshing ? 'none' : 'transform 0.25s ease, opacity 0.25s ease',
         }}
       >
         <svg
-          className={cn('h-5 w-5 text-brand', isRefreshing && 'animate-spin')}
+          className={cn('h-5 w-5 text-brand', isRefreshing && 'animate-spin motion-reduce:animate-none')}
           style={isRefreshing ? undefined : { transform: `rotate(${progress * 270}deg)` }}
           viewBox="0 0 24 24"
           fill="none"
@@ -154,14 +157,11 @@ function Tabs({
   isLoggedIn: boolean
   onChange: (t: TabId) => void
 }) {
-  const tabs: { id: TabId; label: string }[] = isLoggedIn
-    ? [
-        { id: 'latest', label: t.feed.latest },
-        { id: 'following', label: t.feed.following },
-      ]
-    : []
-
-  if (tabs.length <= 1) return null
+  const tabs: { id: TabId; label: string }[] = [
+    { id: 'foryou', label: t.feed.forYou },
+    { id: 'latest', label: t.feed.latest },
+    ...(isLoggedIn ? [{ id: 'following' as const, label: t.feed.following }] : []),
+  ]
 
   return (
     <nav aria-label={t.feed.timelineNavigation} className="flex border-b border-line bg-surface">
@@ -208,14 +208,22 @@ function TimelineFeedInner({
 }) {
   const { showToast } = useToast()
   const [newPostsCount, setNewPostsCount] = useState(0)
-  const [bannerLoading, setBannerLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const refreshInFlight = useRef<Promise<boolean> | null>(null)
+  const paginationInFlight = useRef<Promise<unknown> | null>(null)
+  const { cache, mutate: mutatePage } = useSWRConfig()
 
   // Watermark: timestamp of the newest post the user has acknowledged
   // seeing. Used as the "since" boundary for new-post detection. Updated
   // when: (a) initial mount from SSR data, (b) user creates a post,
   // (c) banner click / pull-to-refresh fetches new content.
   const newestSeenRef = useRef<Date | null>(
-    initialPosts.length > 0 ? asDate(initialPosts[0].createdAt) : null,
+    tab !== 'foryou' && initialPosts.length > 0 ? asDate(initialPosts[0].createdAt) : null,
   )
 
   // Keep the URL in sync (shareable / refresh-stable) WITHOUT triggering a
@@ -227,14 +235,14 @@ function TimelineFeedInner({
   // 2026-10-28; see docs/FEED-PERF.md).
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const url = tab === 'latest' ? '/' : `/?tab=${tab}`
+    const url = tab === 'foryou' ? '/' : `/?tab=${tab}`
     window.history.replaceState(window.history.state, '', url)
   }, [tab])
 
   const getKey = useCallback(
     (pageIndex: number, prevPage: Page | null): string | null => {
       if (pageIndex === 0) return pageKey(tab, null)
-      if (!prevPage || prevPage.posts.length === 0 || !prevPage.nextCursor) return null
+      if (!prevPage?.nextCursor) return null
       return pageKey(tab, prevPage.nextCursor)
     },
     [tab],
@@ -248,8 +256,12 @@ function TimelineFeedInner({
     isValidating,
     mutate,
   } = useSWRInfinite<Page>(getKey, fetcher, {
-    revalidateFirstPage: true,
-    revalidateOnFocus: true,
+    // Recommendation cursors form a snapshot. Keep its pages together
+    // until the user explicitly refreshes from page one.
+    revalidateFirstPage: tab !== 'foryou',
+    revalidateOnFocus: tab !== 'foryou',
+    revalidateOnReconnect: tab !== 'foryou',
+    revalidateIfStale: tab !== 'foryou',
     initialSize: 1,
   })
 
@@ -262,7 +274,7 @@ function TimelineFeedInner({
   // While this feed is visible its scroll position is saved (per tab);
   // returning from a post detail restores it once the cached pages make
   // the document tall enough. Owned by the identity's BrowseStateProvider.
-  useBrowseScroll(tab ? `home:${tab}` : null, posts.length)
+  useBrowseScroll(pageKey(tab, null), posts.length)
 
   // ─── Watermark sync with the visible feed top ───
   // SWR revalidation (mount / focus / back-navigation) silently swaps newer
@@ -271,6 +283,7 @@ function TimelineFeedInner({
   // for posts already visible in the list. Whatever sits at the top of the
   // rendered feed counts as seen: advance the watermark with it.
   useEffect(() => {
+    if (tab === 'foryou') return
     const first = data?.[0]?.posts?.[0]
     if (!first) return
     const top = asDate(first.createdAt)
@@ -278,7 +291,7 @@ function TimelineFeedInner({
       newestSeenRef.current = top
       setNewPostsCount(0)
     }
-  }, [data])
+  }, [data, tab])
 
   const lastPage = data?.[data.length - 1]
   const MAX_PAGES = 50
@@ -288,56 +301,105 @@ function TimelineFeedInner({
   const isLoadingMore =
     isValidating && size > 0 && (data?.length ?? 0) < size && (data?.length ?? 0) > 0
 
+  // Keep SWR's individual page entries coherent with its aggregate list.
+  // setSize reads those entries when extending the same snapshot.
+  const updatePages = useCallback(
+    (update: (pages: Page[] | undefined) => Page[] | undefined) =>
+      mutate((pages) => {
+        const next = update(pages)
+        if (!next || next === pages) return next
+        for (let i = 0; i < next.length; i++) {
+          const page = next[i]
+          if (!page || page === pages?.[i]) continue
+          const key = getKey(i, i === 0 ? null : next[i - 1])
+          if (key) void mutatePage(key, page, { revalidate: false })
+        }
+        return next
+      }, { revalidate: false }),
+    [mutate, getKey, mutatePage],
+  )
+
   // ─── Refresh logic (shared by banner click + pull-to-refresh) ───
 
-  const refreshNewPosts = useCallback(async () => {
-    const since = newestSeenRef.current
+  // Pull, the banner and repeated Home activation share one request. If
+  // pagination was already in flight, let it settle before replacing the
+  // recommendation snapshot so an older request cannot write over it.
+  const refreshNewPosts = useCallback((): Promise<boolean> => {
+    if (refreshInFlight.current) return refreshInFlight.current
+    setRefreshing(true)
+    const task = Promise.resolve().then(async () => {
+      try {
+        if (paginationInFlight.current) await paginationInFlight.current.catch(() => undefined)
+        if (!mounted.current) return false
 
-    try {
-      // An empty timeline has no watermark. Refresh page one instead of
-      // turning pull-to-refresh into a no-op until a full page reload.
-      if (!since || !data) {
-        await mutate()
-        return true
-      }
+        if (tab === 'foryou') {
+          const firstKey = pageKey(tab, null)
+          const result = await get<Page>(firstKey)
+          if (!result.ok || !result.data) throw new Error(t.feed.failedToRefresh)
+          if (!mounted.current) return false
+          const fresh = result.data
+          // Commit only after a successful fresh page. The browse provider
+          // owns both SWR keys; obsolete cursor pages cannot reappear when
+          // scrolling or returning after this explicit refresh.
+          for (const key of cache.keys()) {
+            if (key.startsWith(firstKey + '&cursor=')) cache.delete(key)
+          }
+          await mutatePage(firstKey, fresh, { revalidate: false })
+          await mutate([fresh], { revalidate: false })
+          await setSize(1)
+          return true
+        }
 
-      const result = await get<{ posts: SafePost[]; nextCursor: string | null }>(
-        `/api/posts?tab=${tab}&since=${encodeURIComponent(since.toISOString())}&take=50`,
-      )
-      if (!result.ok || !result.data) throw new Error(t.feed.failedToRefresh)
-      const fetched = result.data.posts || []
-
-      if (fetched.length > 0) {
-        mutate(
-          (pages) => {
-            if (!pages || pages.length === 0) return pages
-            const first = pages[0]
-            const existingIds = new Set(
-              pages.flatMap((p) => (p ? p.posts.map((post) => post.id) : [])),
-            )
-            const toPrepend = fetched.filter((p: SafePost) => !existingIds.has(p.id))
-            if (toPrepend.length === 0) return pages
-            return [{ ...first, posts: [...toPrepend, ...first.posts] }, ...pages.slice(1)]
-          },
-          { revalidate: false },
+        const since = newestSeenRef.current
+        // Empty chronological timeline has no watermark; refresh page one.
+        if (!since || !data) {
+          await mutate()
+          return true
+        }
+        const result = await get<Page>(
+          `/api/posts?tab=${tab}&since=${encodeURIComponent(since.toISOString())}&take=50`,
         )
-        newestSeenRef.current = asDate(fetched[0].createdAt)
+        if (!result.ok || !result.data) throw new Error(t.feed.failedToRefresh)
+        if (!mounted.current) return false
+        const fetched = result.data.posts || []
+        if (fetched.length > 0) {
+          await updatePages(
+            (pages) => {
+              if (!pages || pages.length === 0) return pages
+              const first = pages[0]
+              const existingIds = new Set(pages.flatMap((p) => p ? p.posts.map((post) => post.id) : []))
+              const toPrepend = fetched.filter((p) => !existingIds.has(p.id))
+              if (toPrepend.length === 0) return pages
+              return [{ ...first, posts: [...toPrepend, ...first.posts] }, ...pages.slice(1)]
+            },
+          )
+          newestSeenRef.current = asDate(fetched[0].createdAt)
+        }
+        setNewPostsCount(0)
+        return true
+      } catch {
+        if (mounted.current) showToast(t.feed.failedToRefresh, 'error')
+        return false
       }
-
-      setNewPostsCount(0)
-      return true
-    } catch {
-      showToast(t.feed.failedToRefresh, 'error')
-      return false
-    }
-  }, [tab, data, mutate, showToast])
-
-  // ─── Pull-to-refresh ───
+    }).finally(() => {
+      refreshInFlight.current = null
+      if (mounted.current) setRefreshing(false)
+    })
+    refreshInFlight.current = task
+    return task
+  }, [tab, data, mutate, mutatePage, cache, setSize, showToast, updatePages])
 
   const refreshOnPull = useCallback(async () => { await refreshNewPosts() }, [refreshNewPosts])
   const { pullDistance, isPulling, isRefreshing } = usePullToRefresh({
     onRefresh: refreshOnPull,
+    disabled: refreshing,
   })
+
+  const refreshHome = useCallback(() => {
+    scrollToY(0)
+    void refreshNewPosts()
+  }, [refreshNewPosts])
+  useTimelineRefresh(refreshHome)
 
   // ─── New posts banner polling (Latest only) ───
 
@@ -387,14 +449,13 @@ function TimelineFeedInner({
 
   const handlePosted = useCallback(
     (post: SafePost) => {
-      mutate(
+      updatePages(
         (pages) => {
           if (!pages || pages.length === 0) return pages
           const first = pages[0]
           if (first.posts.some((p) => p.id === post.id)) return pages
           return [{ ...first, posts: [post, ...first.posts] }, ...pages.slice(1)]
         },
-        { revalidate: false },
       )
       // Advance watermark so the banner doesn't count the user's own post
       const createdAt = asDate(post.createdAt)
@@ -403,71 +464,75 @@ function TimelineFeedInner({
       }
       scrollToY(0)
     },
-    [mutate],
+    [updatePages],
   )
 
   const handleDeleted = useCallback(
     (postId: string) => {
-      mutate(
+      updatePages(
         (pages) => {
           if (!pages) return pages
           return pages.map((p) =>
             p ? { ...p, posts: p.posts.filter((post) => post.id !== postId) } : p,
           )
         },
-        { revalidate: false },
       )
     },
-    [mutate],
+    [updatePages],
   )
 
   const handleBannerClick = useCallback(async () => {
-    setBannerLoading(true)
     const refreshed = await refreshNewPosts()
-    setBannerLoading(false)
-    if (refreshed) scrollToY(0, 'smooth')
+    if (refreshed) scrollToY(0, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
   }, [refreshNewPosts])
 
   // ─── Infinite scroll ───
 
   const sentinelRef = useRef<HTMLDivElement>(null)
-  const paginationInFlight = useRef(false)
-  const hasMore = !reachingEnd && Boolean(lastPage?.posts.length && lastPage.nextCursor)
+  const hasMore = !reachingEnd && Boolean(lastPage?.nextCursor)
 
   const loadMore = useCallback(async () => {
-    if (!hasMore || error || isLoadingMore || paginationInFlight.current) return
-    paginationInFlight.current = true
+    if (!hasMore || error || isLoadingMore || paginationInFlight.current || refreshInFlight.current) return
+    const pending = setSize((pages) => pages + 1)
+    paginationInFlight.current = pending
     try {
-      await setSize((pages) => pages + 1)
+      await pending
     } catch {
       // SWR exposes the failure alongside the existing pages.
     } finally {
-      paginationInFlight.current = false
+      if (paginationInFlight.current === pending) paginationInFlight.current = null
     }
   }, [hasMore, error, isLoadingMore, setSize])
 
   const retry = useCallback(async () => {
-    if (paginationInFlight.current || isValidating) return
-    paginationInFlight.current = true
+    if (paginationInFlight.current || isValidating || refreshInFlight.current) return
+    if (tab === 'foryou' && error?.message === 'Invalid cursor.') {
+      // Only a rejected snapshot needs a new first page. A temporary
+      // continuation failure should retain its pages and retry that cursor.
+      await refreshNewPosts()
+      return
+    }
+    const pending = tab === 'foryou' ? setSize(size) : mutate()
+    paginationInFlight.current = pending
     try {
-      await mutate()
+      await pending
     } catch {
       // The retry action stays available if the network is still unavailable.
     } finally {
-      paginationInFlight.current = false
+      if (paginationInFlight.current === pending) paginationInFlight.current = null
     }
-  }, [isValidating, mutate])
+  }, [tab, isValidating, error, size, setSize, mutate, refreshNewPosts])
 
   useEffect(() => {
     const target = sentinelRef.current
-    if (!target || !hasMore || error || isLoadingMore) return
+    if (!target || !hasMore || error || isLoadingMore || refreshing) return
 
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) void loadMore()
     }, { rootMargin: '300px' })
     observer.observe(target)
     return () => observer.disconnect()
-  }, [hasMore, error, isLoadingMore, loadMore])
+  }, [hasMore, error, isLoadingMore, refreshing, loadMore])
 
   // ─── Render ───
 
@@ -478,15 +543,15 @@ function TimelineFeedInner({
     [onTabChange],
   )
 
-  const showBanner = tab === 'latest' && newPostsCount > 0
+  const showBanner = tab === 'latest' && newPostsCount > 0 && !refreshing
 
   return (
     <>
       <PullIndicator
         pullDistance={pullDistance}
-        threshold={65}
+        threshold={PULL_REFRESH_THRESHOLD}
         isPulling={isPulling}
-        isRefreshing={isRefreshing}
+        isRefreshing={isRefreshing || refreshing}
       />
 
       <Tabs tab={tab} isLoggedIn={isLoggedIn} onChange={handleTabChange} />
@@ -495,12 +560,12 @@ function TimelineFeedInner({
 
       {showBanner && (
         <NewPostsBanner
-          loading={bannerLoading}
+          loading={refreshing}
           onClick={handleBannerClick}
         />
       )}
 
-      {posts.length === 0 && !!data && !isValidating && !error ? (
+      {posts.length === 0 && !!data && !isValidating && !error && !hasMore ? (
         <div className="px-4 py-16 text-center text-ink-muted">
           <FlaskIcon className="mx-auto mb-3 h-10 w-10 text-ink-faint" />
           <p className="text-lg font-semibold text-ink-muted">
@@ -538,12 +603,12 @@ function TimelineFeedInner({
           {error ? (
             <div className="flex flex-col items-center gap-1 px-4 py-5 text-center">
               <p role="status" className="text-sm text-ink-muted">{t.feed.failedToLoad}</p>
-              <button type="button" disabled={isValidating} onClick={retry}
+              <button type="button" disabled={isValidating || refreshing} onClick={retry}
                 className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline disabled:opacity-50">
                 {isValidating ? t.common.loadingEllipsis : t.common.retry}
               </button>
             </div>
-          ) : hasMore && !isLoadingMore && (
+          ) : hasMore && !isLoadingMore && !refreshing && (
             <div className="px-4 py-2 text-center">
               <button type="button" onClick={loadMore}
                 className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline">
@@ -599,7 +664,7 @@ export function TimelineFeed(props: TimelineFeedProps) {
   const [tab, setTab] = useState<TabId>(() => {
     if (typeof window === 'undefined') return initialTab
     const fromUrl = new URLSearchParams(window.location.search).get('tab')
-    return fromUrl === 'latest' || fromUrl === 'following' ? fromUrl : initialTab
+    return fromUrl === 'latest' || fromUrl === 'following' ? fromUrl : 'foryou'
   })
 
   // The router can replay an SSR tree for Latest while the live URL points

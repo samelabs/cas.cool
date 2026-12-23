@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import Link from 'next/link'
 import { getInitials } from '@/lib/utils'
 import { cn } from '@/lib/cn'
@@ -25,6 +25,10 @@ const SIZE_BOX: Record<AvatarSize, string> = {
   xl: 'w-24 h-24',
   '2xl': 'w-32 h-32',
   '3xl': 'w-40 h-40',
+}
+
+const SIZE_PIXELS: Record<AvatarSize, number> = {
+  sm: 32, md: 40, lg: 48, xl: 96, '2xl': 128, '3xl': 160,
 }
 
 const SIZE_TEXT: Record<AvatarSize, string> = {
@@ -60,18 +64,27 @@ export function Avatar({
   const seed = resolvedUsername || resolvedName || 'user'
   const bg = `hsl(${hueFor(seed)} 55% 45%)`
 
-  const [imgError, setImgError] = useState(false)
-  const showImage = imageSrc && !imgError
+  // A failed previous URL must never suppress a newly uploaded/replaced
+  // avatar. Inspect complete images at hydration as well as future errors.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const showImage = imageSrc && failedSrc !== imageSrc
+  const inspectImage = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth === 0 && imageSrc) setFailedSrc(imageSrc)
+  }, [imageSrc])
 
   const inner = showImage ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img
+      key={imageSrc}
+      ref={inspectImage}
       src={imageSrc}
-      alt={resolvedName}
-      className="h-full w-full rounded-[inherit] object-cover"
+      alt=""
+      width={SIZE_PIXELS[size]}
+      height={SIZE_PIXELS[size]}
+      className="block h-full w-full rounded-[inherit] bg-surface-hover object-cover"
       loading="lazy"
       referrerPolicy="no-referrer"
-      onError={() => setImgError(true)}
+      onError={() => setFailedSrc(imageSrc)}
     />
   ) : (
     <span
@@ -91,6 +104,8 @@ export function Avatar({
   // overflow-hidden clipping, so no container-edge sampling seam.
   const node = (
     <span
+      role="img"
+      aria-label={resolvedName}
       className={cn(
         'inline-flex shrink-0 items-center justify-center rounded-full bg-surface p-0.5',
         SIZE_BOX[size],

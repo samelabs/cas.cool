@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n'
 import { Button } from '@/components/ui/Button'
 import { Avatar } from '@/components/ui/Avatar'
 import { useToast } from '@/components/ui/Toast'
+import { useAuth } from '@/components/Providers'
 import { VerifiedBadge } from '@/components/icons'
 import { canUploadMedia } from '@/lib/permissions'
 import { postForm, patch } from '@/lib/api-client'
@@ -16,6 +17,7 @@ import type { SafeUser } from '@/lib/types'
 export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
   const router = useRouter()
   const { showToast } = useToast()
+  const { updateOwnProfile } = useAuth()
 
   const [displayName, setDisplayName] = useState(currentUser.displayName ?? '')
   const [bio, setBio] = useState(currentUser.bio ?? '')
@@ -40,17 +42,17 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
     e.preventDefault()
     setSavingProfile(true)
     try {
-      const result = await patch('/api/me/profile', {
+      const saved = await patchUser({
         displayName: displayName.trim() || null,
         bio: bio.trim() || null,
-        avatar: avatar.trim() || null,
-        banner: banner.trim() || null,
         location: location.trim() || null,
         website: website.trim() || null,
       })
-      if (!result.ok) throw new Error(result.error || t.settings.profileSaveFailed)
+      setDisplayName(saved.displayName ?? '')
+      setBio(saved.bio ?? '')
+      setLocation(saved.location ?? '')
+      setWebsite(saved.website ?? '')
       showToast(t.settings.profileUpdated, 'success', 2000)
-      router.refresh()
     } catch (err) {
       showToast(err instanceof Error ? err.message : t.errors.somethingWrong, 'error')
     } finally {
@@ -71,10 +73,20 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
     }
   }
 
-  const patchUser = async (patchData: Record<string, string | null>) => {
-    const result = await patch('/api/me/profile', patchData)
-    if (!result.ok) throw new Error(result.error || t.errors.somethingWrong)
-  }
+  const patchUser = useCallback(async (patchData: Partial<Pick<SafeUser, 'displayName' | 'bio' | 'avatar' | 'banner' | 'location' | 'website'>>) => {
+    const result = await patch<{ user: SafeUser }>('/api/me/profile', patchData)
+    if (!result.ok || !result.data?.user) throw new Error(result.error || t.settings.profileSaveFailed)
+    const user = result.data.user
+    // Apply only the public profile fields actually saved in this request,
+    // taking their normalized values from the server response.
+    const fields: typeof patchData = {}
+    for (const key of ['displayName', 'bio', 'avatar', 'banner', 'location', 'website'] as const) {
+      if (key in patchData) fields[key] = user[key]
+    }
+    updateOwnProfile(user.id, fields)
+    router.refresh()
+    return user
+  }, [router, updateOwnProfile])
 
   // ── Banner preview modal lifecycle ──
   // When a file is chosen, create an object URL and open the modal.
@@ -98,8 +110,8 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
       const file = new File([croppedBlob], `banner.${ext}`, { type: mime })
       const url = await uploadFile(file, 'banner')
       if (!url) throw new Error()
-      await patchUser({ banner: url })
-      setBanner(url)
+      const saved = await patchUser({ banner: url })
+      setBanner(saved.banner ?? '')
       showToast(t.settings.bannerUpdated, 'success', 2000)
       // Close after success.
       URL.revokeObjectURL(pendingBannerPreview)
@@ -111,7 +123,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
       setUploadingBanner(false)
       if (bannerInputRef.current) bannerInputRef.current.value = ''
     }
-  }, [pendingBannerPreview, showToast])
+  }, [pendingBannerPreview, showToast, patchUser])
 
   // Cancel: discard the pending file, close modal, revoke object URL.
   const cancelBannerPreview = useCallback(() => {
@@ -129,21 +141,21 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
   }, [pendingBannerPreview, showToast])
 
   const inputCls =
-    'w-full rounded-lg border border-line-strong bg-canvas px-3 py-2.5 text-ink placeholder:text-ink-faint focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand'
+    'w-full rounded-lg border border-line-strong bg-canvas px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand'
   const labelCls = 'mb-1 block text-sm font-medium text-ink-muted'
 
   return (
     <div className="px-4 py-4">
-      {/* Banner upload — verified only.
-          Clicking opens a file picker; selecting a file opens a preview
-          modal (with the exact h-48 + object-cover crop the profile page
-          uses) for the user to confirm before any upload happens. */}
+      {/* Banner preview and public profile use the same 3:1 crop. */}
       <div className="mb-4">
         {isVerified ? (
           <>
-            <div
-              className="group relative h-48 w-full cursor-pointer overflow-hidden rounded-xl bg-surface-hover ring-1 ring-line"
-              onClick={() => !uploadingBanner && bannerInputRef.current?.click()}
+            <button
+              type="button"
+              aria-label={banner ? t.settings.changeBanner : t.settings.clickToUploadBanner}
+              disabled={uploadingBanner}
+              className="group relative block aspect-[3/1] w-full cursor-pointer overflow-hidden rounded-xl bg-surface-hover ring-1 ring-line focus-visible:ring-2 focus-visible:ring-brand"
+              onClick={() => bannerInputRef.current?.click()}
             >
               {banner ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -164,7 +176,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
                   <span className="text-xs font-semibold text-white">{t.settings.changeBanner}</span>
                 )}
               </div>
-            </div>
+            </button>
             <input
               ref={bannerInputRef}
               type="file"
@@ -181,13 +193,17 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
               <button
                 type="button"
                 onClick={() => {
-                  setBanner('')
+                  setUploadingBanner(true)
                   patchUser({ banner: null }).then(
-                    () => showToast(t.settings.bannerRemoved, 'info', 2000),
+                    (saved) => {
+                      setBanner(saved.banner ?? '')
+                      showToast(t.settings.bannerRemoved, 'info', 2000)
+                    },
                     () => showToast(t.settings.bannerRemoveFailed, 'error'),
-                  )
+                  ).finally(() => setUploadingBanner(false))
                 }}
-                className="pill pill-danger mt-2"
+                disabled={uploadingBanner}
+                className="pill pill-danger mt-2 disabled:opacity-50"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-3 w-3">
                   <path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14z" strokeLinecap="round" strokeLinejoin="round" />
@@ -212,7 +228,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
         <div className="flex items-center gap-4">
           <div className="relative group">
             <Avatar
-              src={avatar || currentUser.avatar}
+              src={avatar || null}
               name={displayName || currentUser.username}
               username={currentUser.username}
               size="lg"
@@ -223,7 +239,7 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
                   disabled={uploadingAvatar}
-                  className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 text-xs font-semibold text-white transition-opacity hover:opacity-100 opacity-0 group-hover:opacity-100 disabled:opacity-50"
+                  className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 text-xs font-semibold text-white transition-opacity hover:opacity-100 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50"
                   aria-label={t.settings.uploadAvatar}
                 />
                 {!uploadingAvatar && (
@@ -246,8 +262,8 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
                     try {
                       const url = await uploadFile(file, 'avatar')
                       if (!url) throw new Error()
-                      await patchUser({ avatar: url })
-                      setAvatar(url)
+                      const saved = await patchUser({ avatar: url })
+                      setAvatar(saved.avatar ?? '')
                       showToast(t.settings.avatarUpdated, 'success', 2000)
                     } catch {
                       showToast(t.settings.avatarUploadFailed, 'error')
@@ -278,21 +294,24 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
         </div>
 
         <div>
-          <label className={labelCls}>{t.settings.displayName}</label>
-          <input className={inputCls} value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={50} />
+          <label htmlFor="profile-displayName" className={labelCls}>{t.settings.displayName}</label>
+          <input id="profile-displayName" className={inputCls} disabled={savingProfile} value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={50} />
         </div>
         <div>
-          <label className={labelCls}>{t.settings.bio}</label>
-          <textarea className={inputCls} rows={3} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={280} />
+          <label htmlFor="profile-bio" className={labelCls}>{t.settings.bio}</label>
+          <textarea id="profile-bio" className={inputCls} rows={3} disabled={savingProfile} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={280} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelCls}>{t.settings.location}</label>
-            <input className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)} placeholder={t.settings.locationPlaceholder} />
+            <label htmlFor="profile-location" className={labelCls}>{t.settings.location}</label>
+            <input id="profile-location" className={inputCls} disabled={savingProfile} value={location} onChange={(e) => setLocation(e.target.value)} placeholder={t.settings.locationPlaceholder} maxLength={100} />
           </div>
           <div>
-            <label className={labelCls}>{t.settings.website}</label>
-            <input className={inputCls} value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={t.settings.websitePlaceholder} />
+            <label htmlFor="profile-website" className={labelCls}>{t.settings.website}</label>
+            <input id="profile-website" type="url" pattern="https?://.+" autoComplete="url"
+              autoCapitalize="none" spellCheck={false} className={inputCls} disabled={savingProfile}
+              value={website} onChange={(e) => setWebsite(e.target.value)}
+              placeholder={t.settings.websitePlaceholder} title={t.settings.websitePlaceholder} maxLength={2000} />
           </div>
         </div>
         <div className="flex justify-end">

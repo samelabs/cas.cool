@@ -9,10 +9,13 @@ import { ReportProvider } from '@/components/ReportDialog'
 import { BrowseStateProvider } from '@/components/posts/BrowseStateProvider'
 import { post } from '@/lib/api-client'
 
+type ProfileFields = Pick<SafeUser, 'displayName' | 'bio' | 'avatar' | 'banner' | 'location' | 'website'>
+
 interface AuthContextValue {
   currentUser: SafeUser | null
   loading: boolean
   login: (user: SafeUser) => void
+  updateOwnProfile: (userId: string, fields: Partial<ProfileFields>) => void
   logout: () => Promise<void>
 }
 
@@ -54,6 +57,7 @@ export function useAuth(): AuthContextValue {
       currentUser: null,
       loading: false,
       login: () => {},
+      updateOwnProfile: () => {},
       logout: async () => {},
     }
   }
@@ -78,6 +82,12 @@ function AuthProvider({
     setCurrentUser(user)
   }, [])
 
+  // Profile saves update presentation only, without changing identity or
+  // resetting that identity's browse cache or authorization state.
+  const updateOwnProfile = useCallback((userId: string, fields: Partial<ProfileFields>) => {
+    setCurrentUser((user) => user?.id === userId ? { ...user, ...fields } : user)
+  }, [])
+
   const logout = useCallback(async () => {
     await post('/api/auth/logout').catch(() => {})
     setCurrentUser(null)
@@ -87,8 +97,8 @@ function AuthProvider({
   }, [router, showToast])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ currentUser, loading: false, login, logout }),
-    [currentUser, login, logout],
+    () => ({ currentUser, loading: false, login, updateOwnProfile, logout }),
+    [currentUser, login, updateOwnProfile, logout],
   )
 
   return (

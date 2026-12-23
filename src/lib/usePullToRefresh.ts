@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { getScrollY } from '@/lib/scroll-context'
+
+export const PULL_REFRESH_THRESHOLD = 54
 
 export interface PullToRefreshState {
   pullDistance: number
@@ -12,151 +13,146 @@ export interface PullToRefreshState {
 
 interface PullToRefreshOptions {
   onRefresh: () => Promise<void>
+  disabled?: boolean
   threshold?: number
   maxPull?: number
   resistance?: number
 }
 
-/**
- * Touch-only pull-to-refresh gesture hook.
- *
- * Arms either at touchstart when already at scrollY === 0, OR mid-gesture:
- * the moment a downward drag brings the page to scrollY === 0 (covers a
- * touch that began while the list was still settling). On arming mid-gesture
- * the start position is rebased so accumulated drag doesn't jump the
- * indicator. Applies rubber-band resistance; on release past `threshold`,
- * calls `onRefresh` and shows a spinner until the promise resolves.
- *
- * Desktop / non-touch devices: returns a permanently idle state (the
- * effect attaches no listeners).
- *
- * Requires `overscroll-behavior-y: none` on the root scroller (html) so the
- * native elastic overscroll never competes with this gesture — set in
- * globals.css.
- */
+/** The active mobile feed owns the gesture, not the whole window. A
+ * deliberate single-finger downward drag can arm at the top or after
+ * scrolling to the top. Horizontal, multi-touch and cancelled gestures
+ * never refresh; dialogs/portals outside the feed retain their own touch
+ * handling. The indicator is an overlay, not a layout spacer. */
 export function usePullToRefresh({
   onRefresh,
-  threshold = 65,
-  maxPull = 110,
-  resistance = 0.45,
+  disabled = false,
+  threshold = PULL_REFRESH_THRESHOLD,
+  maxPull = 90,
+  resistance = 0.55,
 }: PullToRefreshOptions): PullToRefreshState {
   const [pullDistance, setPullDistance] = useState(0)
-  const [isPulling, setIsPulling] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
-
-  // Refs mirror state for use inside event handlers without re-attaching
-  // listeners on every state change.
-  const startYRef = useRef(0)
-  const trackingRef = useRef(false)
-  const pullDistRef = useRef(0)
-  const visualPullingRef = useRef(false)
-  const refreshingRef = useRef(false)
   const onRefreshRef = useRef(onRefresh)
-  const thresholdRef = useRef(threshold)
+  const disabledRef = useRef(disabled)
 
   useEffect(() => { onRefreshRef.current = onRefresh }, [onRefresh])
-  useEffect(() => { thresholdRef.current = threshold }, [threshold])
+  useEffect(() => { disabledRef.current = disabled }, [disabled])
 
   useEffect(() => {
-    // Skip on non-touch devices — pull-to-refresh is touch-only.
-    if (!('ontouchstart' in window)) return
+    const scroller = document.getElementById('feed-scroller')
+    if (!scroller || !('ontouchstart' in window || navigator.maxTouchPoints > 0)) return
+    const mobile = window.matchMedia('(max-width: 767px)')
+    let mounted = true
+    let refreshing = false
+    let id: number | null = null
+    let startX = 0
+    let startY = 0
+    let originY = 0
+    let distance = 0
+    let direction: 'pending' | 'down' = 'pending'
+    let armed = false
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (refreshingRef.current || e.touches.length !== 1) return
-      // Always record the start; the gesture may arm at touchstart (already
-      // at top) or mid-move when the drag reaches scrollY === 0.
-      startYRef.current = e.touches[0].clientY
-      trackingRef.current = getScrollY() === 0
+    const reset = () => {
+      id = null
+      direction = 'pending'
+      armed = false
+      distance = 0
+      if (mounted) setPullDistance(0)
     }
+    const available = () => mobile.matches && !disabledRef.current && !refreshing
 
-    const onTouchMove = (e: TouchEvent) => {
-      if (refreshingRef.current || e.touches.length !== 1) return
-
-      // Mid-gesture arming: the touch began away from the top (list still
-      // settling, or the user scrolled up to the top with the finger down)
-      // and the downward drag has now reached scrollY === 0. Rebase the
-      // start so the pull begins from this point, not from the accumulated
-      // drag distance (which would jump straight past the threshold).
-      if (!trackingRef.current) {
-        if (getScrollY() !== 0) return
-        const dy = e.touches[0].clientY - startYRef.current
-        if (dy <= 3) return
-        startYRef.current = e.touches[0].clientY - 3 / resistance
-        trackingRef.current = true
-      }
-
-      const deltaY = e.touches[0].clientY - startYRef.current
-
-      if (deltaY <= 0) {
-        if (pullDistRef.current !== 0) {
-          pullDistRef.current = 0
-          setPullDistance(0)
-          visualPullingRef.current = false
-          setIsPulling(false)
-        }
+    const onTouchStart = (event: TouchEvent) => {
+      if (!available() || event.touches.length !== 1) {
+        if (id !== null) reset()
         return
       }
-
-      // Prevent native overscroll/refresh behaviour
-      if (getScrollY() === 0 && e.cancelable) {
-        e.preventDefault()
-      }
-
-      const distance = Math.min(deltaY * resistance, maxPull)
-      pullDistRef.current = distance
-      setPullDistance(distance)
-
-      if (!visualPullingRef.current && distance > 2) {
-        visualPullingRef.current = true
-        setIsPulling(true)
-      }
+      // Let editable controls and in-feed overlays own their gestures.
+      const target = event.target
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], dialog')) return
+      const touch = event.touches[0]
+      id = touch.identifier
+      startX = touch.clientX
+      startY = touch.clientY
+      originY = startY
+      direction = 'pending'
+      distance = 0
+      armed = scroller.scrollTop <= 1
     }
 
-    const onTouchEnd = async () => {
-      if (!trackingRef.current) return
-      trackingRef.current = false
+    const onTouchMove = (event: TouchEvent) => {
+      if (id === null) return
+      if (!available() || event.touches.length !== 1 || event.touches[0].identifier !== id) {
+        reset()
+        return
+      }
+      const touch = event.touches[0]
+      const dx = touch.clientX - startX
+      const dy = touch.clientY - startY
+      if (direction === 'pending') {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return
+        if (dy <= 0 || Math.abs(dx) >= Math.abs(dy)) { reset(); return }
+        direction = 'down'
+      }
 
-      if (pullDistRef.current >= thresholdRef.current) {
-        // Triggered — hold at threshold height and refresh
-        visualPullingRef.current = false
-        setIsPulling(false)
-        refreshingRef.current = true
-        setIsRefreshing(true)
-        pullDistRef.current = thresholdRef.current
-        setPullDistance(thresholdRef.current)
-
-        try {
-          await onRefreshRef.current()
-        } finally {
-          refreshingRef.current = false
-          setIsRefreshing(false)
-          setPullDistance(0)
-          pullDistRef.current = 0
-        }
-      } else {
-        visualPullingRef.current = false
-        setIsPulling(false)
+      if (scroller.scrollTop > 1) {
+        // The natural scroll consumes this part of the drag. Start the
+        // visual pull only once the scrolling surface reaches its top.
+        armed = false
+        distance = 0
         setPullDistance(0)
-        pullDistRef.current = 0
+        return
+      }
+      if (!armed) {
+        armed = true
+        originY = touch.clientY
+      }
+      const delta = touch.clientY - originY
+      if (delta <= 0) {
+        distance = 0
+        setPullDistance(0)
+        return
+      }
+      if (event.cancelable) event.preventDefault()
+      distance = Math.min(delta * resistance, maxPull)
+      setPullDistance(distance)
+    }
+
+    const onTouchEnd = async (event: TouchEvent) => {
+      if (id === null) return
+      const shouldRefresh = available() && armed && event.touches.length === 0 && distance >= threshold
+      reset()
+      if (!shouldRefresh) return
+      refreshing = true
+      setIsRefreshing(true)
+      try {
+        await onRefreshRef.current()
+      } finally {
+        refreshing = false
+        if (mounted) setIsRefreshing(false)
       }
     }
 
-    window.addEventListener('touchstart', onTouchStart, { passive: true })
-    window.addEventListener('touchmove', onTouchMove, { passive: false })
-    window.addEventListener('touchend', onTouchEnd, { passive: true })
-    window.addEventListener('touchcancel', onTouchEnd, { passive: true })
+    const onTouchCancel = () => reset()
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true })
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false })
+    scroller.addEventListener('touchend', onTouchEnd, { passive: true })
+    scroller.addEventListener('touchcancel', onTouchCancel, { passive: true })
+    mobile.addEventListener('change', reset)
 
     return () => {
-      window.removeEventListener('touchstart', onTouchStart)
-      window.removeEventListener('touchmove', onTouchMove)
-      window.removeEventListener('touchend', onTouchEnd)
-      window.removeEventListener('touchcancel', onTouchEnd)
+      mounted = false
+      scroller.removeEventListener('touchstart', onTouchStart)
+      scroller.removeEventListener('touchmove', onTouchMove)
+      scroller.removeEventListener('touchend', onTouchEnd)
+      scroller.removeEventListener('touchcancel', onTouchCancel)
+      mobile.removeEventListener('change', reset)
     }
   }, [threshold, maxPull, resistance])
 
   return {
     pullDistance,
-    isPulling,
+    isPulling: pullDistance > 0,
     isRefreshing,
     isArmed: pullDistance >= threshold,
   }
