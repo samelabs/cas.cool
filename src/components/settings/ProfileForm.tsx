@@ -308,7 +308,10 @@ export function ProfileForm({ currentUser }: { currentUser: SafeUser }) {
           </div>
           <div>
             <label htmlFor="profile-website" className={labelCls}>{t.settings.website}</label>
-            <input id="profile-website" className={inputCls} disabled={savingProfile} value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={t.settings.websitePlaceholder} maxLength={2000} />
+            <input id="profile-website" type="url" pattern="https?://.+" autoComplete="url"
+              autoCapitalize="none" spellCheck={false} className={inputCls} disabled={savingProfile}
+              value={website} onChange={(e) => setWebsite(e.target.value)}
+              placeholder={t.settings.websitePlaceholder} title={t.settings.websitePlaceholder} maxLength={2000} />
           </div>
         </div>
         <div className="flex justify-end">
