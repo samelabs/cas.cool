@@ -4,8 +4,6 @@ import Link from 'next/link'
 import { t } from '@/lib/i18n'
 import { PUBLIC_BROWSE_PAGE_SIZE } from '@/lib/feed-constants'
 import { getCurrentUser } from '@/lib/auth'
-import PageHeader from '@/components/layout/PageHeader'
-import SearchBox from '@/components/layout/SearchBox'
 import { ProfileCard } from '@/components/profile/ProfileCard'
 import { InfinitePostList } from '@/components/posts/InfinitePostList'
 import { TrendingIcon, FlaskIcon } from '@/components/icons'
@@ -44,20 +42,6 @@ export default async function ExplorePage({
 
   return (
     <>
-      <PageHeader title={t.explore.title} backHref="/">
-        {searchAllowed && (
-          <div className="border-b border-line p-3">
-            <SearchBox initialQuery={q} />
-          </div>
-        )}
-        {!searchAllowed && (
-          <p className="border-b border-line px-4 py-3 text-sm text-ink-muted">
-            <Link prefetch={false} href={me ? '/verify' : '/login?next=%2Fexplore'} className="text-brand-ink hover:underline">
-              {me ? t.explore.verifyToSearch : t.explore.signInToSearch}
-            </Link>
-          </p>
-        )}
-      </PageHeader>
       {!searching && <Suspense fallback={null}><DiscoverTopics /></Suspense>}
       <Suspense key={searching ? q : ''} fallback={<ExploreRowsPlaceholder />}>
         <ExploreResults q={q} searching={searching} userId={me?.id} />
@@ -85,7 +69,7 @@ async function DiscoverTopics() {
               key={c.casNumber}
               href={`/cas/${c.casNumber}`}
               prefetch={false}
-              className="border-b border-r border-line px-4 py-3 transition-colors hover:bg-canvas/80"
+              className="border-b border-r border-line px-4 py-3 transition-colors last:odd:col-span-2 last:odd:border-r-0 hover:bg-canvas/80"
             >
               <p className="text-xs text-ink-muted">#{i + 1}</p>
               <p className="mt-0.5 font-mono text-sm font-semibold text-brand-ink">
