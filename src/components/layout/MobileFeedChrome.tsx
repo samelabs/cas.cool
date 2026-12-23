@@ -1,30 +1,33 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { MobileNav } from './MobileNav'
+import { TimelineActionsContext } from './TimelineActionsContext'
 import type { SafePost } from '@/lib/types'
 
-type PostedHandler = (post: SafePost) => void
-const TimelinePostedContext = createContext<((handler: PostedHandler) => () => void) | null>(null)
-
-/** Reuse the timeline's own injection/refresh behavior for mobile creation. */
-export function useMobileTimelinePosted(handler: PostedHandler | undefined) {
-  const register = useContext(TimelinePostedContext)
-  useEffect(() => {
-    if (register && handler) return register(handler)
-  }, [register, handler])
-}
-
+/** Reuse the timeline's own insertion/refresh behavior from shell chrome. */
 export function MobileFeedChrome({ children }: { children: ReactNode }) {
-  const timelinePosted = useRef<PostedHandler | null>(null)
-  const register = useCallback((handler: PostedHandler) => {
+  const timelinePosted = useRef<((post: SafePost) => void) | null>(null)
+  const timelineRefresh = useRef<(() => void) | null>(null)
+  const registerPosted = useCallback((handler: (post: SafePost) => void) => {
     timelinePosted.current = handler
     return () => { if (timelinePosted.current === handler) timelinePosted.current = null }
   }, [])
+  const registerRefresh = useCallback((handler: () => void) => {
+    timelineRefresh.current = handler
+    return () => { if (timelineRefresh.current === handler) timelineRefresh.current = null }
+  }, [])
+  const refreshHome = useCallback(() => {
+    if (!timelineRefresh.current) return false
+    timelineRefresh.current()
+    return true
+  }, [])
+  const actions = useMemo(() => ({ registerPosted, registerRefresh, refreshHome }), [registerPosted, registerRefresh, refreshHome])
+
   return (
-    <TimelinePostedContext.Provider value={register}>
+    <TimelineActionsContext.Provider value={actions}>
       {children}
       <MobileNav timelinePosted={timelinePosted} />
-    </TimelinePostedContext.Provider>
+    </TimelineActionsContext.Provider>
   )
 }

@@ -250,7 +250,7 @@ body {
    Chrome-grade recipe per Apple HIG "Liquid Glass" / WWDC25 session 219:
    - geometry: centered floating pill, one 0.75rem gap above the home bar
    - backdrop: blur + saturation boost (colors behind read richer through glass)
-   - fill: ~55% white base, plus a radial gradient denser at the perimeter
+   - fill: translucent white base, plus a radial gradient denser at the perimeter
      (edge lightening — the single most identifiable Liquid Glass cue)
    - specular: bright hairline on the top edge, dimmer on the remaining rim
    - depth: two-layer soft shadow (contact + ambient) */
@@ -267,18 +267,25 @@ body {
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: 9999px;
-  background-color: rgb(255 255 255 / 0.55);
+  background-color: rgb(255 255 255 / 0.30);
   background-image: radial-gradient(
     120% 120% at 50% 38%,
-    rgb(255 255 255 / 0.20) 0%,
-    rgb(255 255 255 / 0.34) 100%
+    rgb(255 255 255 / 0.10) 0%,
+    rgb(255 255 255 / 0.22) 100%
   );
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow:
     inset 0 1px 0 0 rgb(255 255 255 / 0.85),
     inset 0 0 0 1px rgb(255 255 255 / 0.35),
     0 1px 3px rgb(15 23 42 / 0.08),
-    0 12px 32px rgb(15 23 42 / 0.14);
+    0 12px 32px rgb(15 23 42 / 0.10);
+}
+
+/* Four destinations occupy the available width evenly without growing
+   the auth screen's two-destination capsule or changing its vertical
+   geometry (the FAB and reply bar depend on that geometry). */
+.mobile-bottom-nav {
+  width: min(calc(100% - 2rem), 20rem);
 }
 
 /* Hide the mobile bottom nav while the reply bar is expanded to prevent

@@ -33,7 +33,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
             scrollable) pages never causes horizontal layout shift. */}
         <main
           id="feed-scroller"
-          className="flex w-full min-w-0 flex-1 flex-col border-line/50 pb-[calc(env(safe-area-inset-bottom)+5rem)] max-md:h-full max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain md:min-h-[100dvh] md:border-x md:pb-0 xl:max-w-[600px] [scrollbar-gutter:stable]"
+          className="flex w-full min-w-0 flex-1 flex-col border-line/50 pb-[calc(env(safe-area-inset-bottom)+5rem)] max-md:h-full max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-y-none max-md:overscroll-x-contain md:min-h-[100dvh] md:border-x md:pb-0 xl:max-w-[600px] [scrollbar-gutter:stable]"
         >
           {children}
         </main>

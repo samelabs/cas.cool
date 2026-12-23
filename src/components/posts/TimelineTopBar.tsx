@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useMobileTimelinePosted } from '@/components/layout/MobileFeedChrome'
+import { useMobileTimelinePosted } from '@/components/layout/TimelineActionsContext'
 import { ComposeBox } from '@/components/posts/ComposeBox'
 import { FlaskIcon } from '@/components/icons'
 import { useAuth, useSite } from '@/components/Providers'

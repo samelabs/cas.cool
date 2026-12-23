@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { TimelineNavLink } from './TimelineNavLink'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { cn } from '@/lib/cn'
@@ -153,13 +153,13 @@ function NavIcon({ href, label, active, Icon, badge = 0 }: {
   href: string; label: string; active: boolean; Icon: (props: { className?: string }) => React.ReactNode; badge?: number
 }) {
   return (
-    <Link prefetch={false} href={href} aria-label={label} aria-current={active ? 'page' : undefined}
-      className="relative flex h-14 w-14 items-center justify-center">
+    <TimelineNavLink href={href} aria-label={label} aria-current={active ? 'page' : undefined}
+      className="relative flex h-14 min-w-0 flex-1 items-center justify-center">
       <span className="relative">
         <Icon className={cn('h-6 w-6 transition-colors', active ? 'text-brand' : 'text-ink-faint')} />
         {badge > 0 && <span className="absolute -right-1.5 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-brand px-1 text-xs font-bold text-white ring-2 ring-surface">{badge > 99 ? '99+' : badge}</span>}
       </span>
-    </Link>
+    </TimelineNavLink>
   )
 }
 

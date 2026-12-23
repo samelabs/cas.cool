@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
+import { TimelineNavLink } from './TimelineNavLink'
 import { usePathname } from 'next/navigation'
 import { Avatar } from '@/components/ui/Avatar'
 import { useAuth } from '@/components/Providers'
@@ -168,10 +169,12 @@ export function MobileMenuDrawer({
                 const active = isActive(item.href)
                 const { Icon } = item
                 return (
-                  <Link
-                    prefetch={false}
+                  <TimelineNavLink
                     key={item.label}
                     href={item.href}
+                    onClick={(event) => {
+                      if (active && item.href === '/' && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setOpen(false)
+                    }}
                     className={cn(
                       'flex items-center gap-4 rounded-xl px-3 py-3 text-base transition-colors',
                       active
@@ -188,7 +191,7 @@ export function MobileMenuDrawer({
                       )}
                     </span>
                     {item.label}
-                  </Link>
+                  </TimelineNavLink>
                 )
               })}
             </div>
