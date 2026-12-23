@@ -246,9 +246,67 @@ export function ComposeBox({
     </Button>
   )
 
+  // Keep the same tools in both contexts. The mobile dialog owns a viewport-
+  // bounded layout, so its toolbar remains outside the scrolling draft.
+  const toolbar = (
+    <div className={cn("flex items-center justify-between border-t border-line", onCancel ? "shrink-0 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]" : "mt-3 pt-3")}>
+      <div className="flex items-center gap-1">
+        {mediaAllowed && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              multiple={MAX_IMAGES - totalImages > 1}
+              className="hidden"
+              onChange={onPickImages}
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={totalImages >= MAX_IMAGES}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 text-brand transition-colors hover:bg-brand-tint disabled:opacity-40"
+              aria-label={t.compose.addImages}
+              title={t.compose.addImagesTitle(MAX_IMAGES)}
+            >
+              <ImageIcon className="h-5 w-5" />
+            </button>
+            {totalImages > 0 && (
+              <span className="text-xs tabular-nums text-ink-muted">
+                {totalImages}/{MAX_IMAGES}
+              </span>
+            )}
+          </>
+        )}
+
+        {/* Flask button — specify CAS number */}
+        <button
+          type="button"
+          ref={casButtonRef}
+          onClick={() => setShowCasInput(!showCasInput)}
+          className={cn(
+            'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 transition-colors hover:bg-brand-tint',
+            showCasInput || casNumbers.length > 0 ? 'text-brand bg-brand-tint' : 'text-brand'
+          )}
+          aria-expanded={showCasInput}
+          aria-label={t.compose.addCasNumber}
+          title={t.compose.addCasTitle}
+        >
+          <FlaskIcon className="h-5 w-5" />
+        </button>
+
+        <span className={cn('ml-1 text-sm tabular-nums', counterColor)}>
+          {remaining}
+        </span>
+      </div>
+
+      {!onCancel && submitButton}
+    </div>
+  )
+
   const editor = (
     <div className={cn('w-full overflow-hidden p-4', compact && 'px-4 py-3',
-      onCancel && 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+1rem)]')}>
+      onCancel && 'min-h-0 flex-1 overflow-y-auto overscroll-contain')}>
       <div className="flex gap-3">
         {currentUser && !hideAvatar && (
           <Avatar src={currentUser.avatar} name={currentUser.displayName || currentUser.username}
@@ -377,59 +435,7 @@ export function ComposeBox({
             </div>
           )}
 
-          {/* Footer */}
-          <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
-            <div className="flex items-center gap-1">
-              {mediaAllowed && (
-                <>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    multiple={MAX_IMAGES - totalImages > 1}
-                    className="hidden"
-                    onChange={onPickImages}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileRef.current?.click()}
-                    disabled={totalImages >= MAX_IMAGES}
-                    className="rounded-full p-2 text-brand transition-colors hover:bg-brand-tint disabled:opacity-40"
-                    aria-label={t.compose.addImages}
-                    title={t.compose.addImagesTitle(MAX_IMAGES)}
-                  >
-                    <ImageIcon className="h-5 w-5" />
-                  </button>
-                  {totalImages > 0 && (
-                    <span className="text-xs tabular-nums text-ink-muted">
-                      {totalImages}/{MAX_IMAGES}
-                    </span>
-                  )}
-                </>
-              )}
-
-              {/* Flask button — specify CAS number */}
-              <button
-                type="button"
-                ref={casButtonRef}
-                onClick={() => setShowCasInput(!showCasInput)}
-                className={cn(
-                  'rounded-full p-2 transition-colors hover:bg-brand-tint',
-                  showCasInput || casNumbers.length > 0 ? 'text-brand bg-brand-tint' : 'text-brand'
-                )}
-                aria-label={t.compose.addCasNumber}
-                title={t.compose.addCasTitle}
-              >
-                <FlaskIcon className="h-5 w-5" />
-              </button>
-
-              <span className={cn('ml-1 text-sm tabular-nums', counterColor)}>
-                {remaining}
-              </span>
-            </div>
-
-            {!onCancel && submitButton}
-          </div>
+          {!onCancel && toolbar}
         </div>
       </div>
     </div>
@@ -440,12 +446,13 @@ export function ComposeBox({
     <div className="flex h-full min-h-0 w-full flex-col">
       <header className="relative flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
         <button type="button" onClick={onCancel} disabled={submitting}
-          className="min-h-11 font-semibold text-brand-ink disabled:opacity-50">{t.common.cancel}</button>
+          className="glass-surface min-h-11 rounded-full px-4 font-semibold text-ink disabled:opacity-50">{t.common.cancel}</button>
         <h2 id="mobile-compose-title" className="sr-only">{t.compose.newPost}</h2>
         {submitButton}
       </header>
       {submitError && <p role="alert" className="shrink-0 border-b border-line bg-danger-tint px-4 py-2 text-sm text-danger">{submitError}</p>}
       {editor}
+      {toolbar}
     </div>
   )
 }

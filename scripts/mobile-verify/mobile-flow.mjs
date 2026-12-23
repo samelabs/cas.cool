@@ -43,6 +43,19 @@ export async function verifyComposerCancel(page) {
   const nativeModal = await dialog.evaluate((el) => el.matches(':modal'))
   await dialog.locator('textarea').fill('Temporary draft to discard')
   const casButton = dialog.getByRole('button', { name: 'Add CAS number', exact: true })
+  // A long draft must not displace the tools away from the visible viewport.
+  // This also guards the 44px gesture target after mobile toolbar styling changes.
+  const editorInput = dialog.locator('textarea')
+  await editorInput.fill('Temporary draft to discard '.repeat(12))
+  const toolbarVisible = await casButton.evaluate(button => {
+    const viewport = window.visualViewport
+    const rect = button.getBoundingClientRect()
+    return rect.width >= 44 && rect.height >= 44 &&
+      rect.top >= (viewport?.offsetTop ?? 0) &&
+      rect.bottom <= (viewport ? viewport.offsetTop + viewport.height : window.innerHeight) + 1
+  })
+  if (!toolbarVisible) throw new Error('Composer tools must stay in the visual viewport')
+  await editorInput.fill('Temporary draft to discard')
   await casButton.click()
   const casInput = dialog.getByPlaceholder('Enter CAS number (e.g. 64-17-5)')
   await casInput.fill('64-17-5')

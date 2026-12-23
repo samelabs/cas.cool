@@ -57,7 +57,7 @@ export function MobileComposeDialog({ onCancel, onPosted, trigger }: {
       <Suspense fallback={(
         <div>
           <header className="flex items-center border-b border-line px-4 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
-            <button type="button" onClick={onCancel} className="min-h-11 font-semibold text-brand-ink">{t.common.cancel}</button>
+            <button type="button" onClick={onCancel} className="glass-surface min-h-11 rounded-full px-4 font-semibold text-ink">{t.common.cancel}</button>
             <h2 id="mobile-compose-title" className="sr-only">{t.compose.newPost}</h2>
           </header>
           <p role="status" className="px-4 py-6 text-center text-ink-muted">{t.common.loadingEllipsis}</p>
