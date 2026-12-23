@@ -133,7 +133,7 @@ const listPostsSchema = z.object({
   tab: z.enum(['latest', 'foryou', 'following']).describe('Timeline feed tab').optional(),
   author: z.string().describe('Filter by author username (latest tab only)').optional(),
   cas: z.string().describe('Filter by CAS Registry Number (e.g. 64-17-5, latest tab only)').optional(),
-  cursor: z.string().describe('Keyset or timestamp cursor for pagination').optional(),
+  cursor: z.string().describe('Opaque nextCursor returned by this feed for pagination').optional(),
   take: z.number().int().min(1).max(50).describe('Number of posts to return (1-50)').optional(),
 }).strict()
 
@@ -188,7 +188,7 @@ const listPostsTool: McpToolDefinition = {
 
     if (cursor) {
       const isSpecialFilter = Boolean(resolvedAuthorId || cas)
-      if (!validateTimelineCursor(cursor, tab, isSpecialFilter)) {
+      if (!validateTimelineCursor(cursor, tab, isSpecialFilter, userId)) {
         return toolError('invalid_cursor', 'Invalid cursor.', { recovery: 'Only pass cursor/nextCursor values returned by the same tool.' })
       }
     }

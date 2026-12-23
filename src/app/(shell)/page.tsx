@@ -23,7 +23,7 @@ export default async function HomePage({
     getCurrentUser(),
     searchParams,
   ])
-  const tab = searchTab.tab === 'following' ? 'following' : 'latest'
+  const tab = searchTab.tab === 'following' || searchTab.tab === 'latest' ? searchTab.tab : 'foryou'
 
   if (!me && tab === 'following') redirect('/login')
 
@@ -31,7 +31,7 @@ export default async function HomePage({
   // Home feed always loads the initial page (page 0); deep cursors belong to
   // client-driven infinite pagination, never SSR-injected into page 0 cache keys.
   const feedResult = await getTimelinePage({
-    tab: tab === 'following' ? 'following' : 'latest',
+    tab,
     userId: me?.id,
   })
 

@@ -84,8 +84,11 @@ Buckets live in process memory: they reset on restart and are per-process
   posts by **internal `id`** (`parentId` / `quotePostId` in the POST body).
   Serialized posts expose both `id` and `shortCode`.
 - **Cursors**: latest/following, chronological pages, and bookmarks use
-  `<createdAtISO>|<id>`; the ranked For You first page emits a bare ISO
-  timestamp. Malformed cursors return `400 bad_request` (previously surfaced as a 500).
+  `<createdAtISO>|<id>`. For You now returns a bounded opaque continuation
+  tied to the viewer and the ranked candidate window; pass `nextCursor`
+  back unchanged. Existing bare ISO and compound For You cursors remain
+  accepted as chronological continuations. Malformed or mismatched cursors
+  return `400 bad_request`.
 - **Soft delete**: posts get `deletedAt` set, content/images/chemicals
   cleared; queries filter `deletedAt: null`.
 

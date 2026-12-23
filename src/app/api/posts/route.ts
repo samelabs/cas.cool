@@ -90,8 +90,8 @@ export async function GET(request: NextRequest) {
 
   const ancestorsOf = sp.get('ancestorsOf')
 
-  // For You's ranked first page emits a timestamp; its chronological tail
-  // and other feeds (including Bookmarks) emit compound keysets. The cursor
+  // For You emits opaque window continuations; legacy timestamps and
+  // chronological feeds use the existing keysets. The cursor
   // check must not depend on `since`: an unparseable since is rejected here
   // (it must not silently fall through to the tabs with an unvalidated
   // cursor — that path reaches Prisma with an Invalid Date), and a cursor
@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
   }
   if (cursor && !ancestorsOf) {
     const isSpecial = Boolean(likedBy || bookmarkedBy)
-    if (!validateTimelineCursor(cursor, tab, isSpecial)) {
+    if (!validateTimelineCursor(cursor, tab, isSpecial, identity.user?.id ?? null)) {
       return jsonError(400, 'bad_request', 'Invalid cursor.')
     }
   }

@@ -1,24 +1,17 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { postInclude } from '@/lib/serialize'
-import { normalizePageSize } from '@/lib/pagination'
+import { decodeRecommendationCursor, encodeRecommendationCursor, normalizePageSize, type RecommendationCursor } from '@/lib/pagination'
+import { rankRecommendationWindow, RECOMMENDATION_WINDOW, type RecommendationCandidate } from '@/lib/feed-recommendation'
 
 /**
  * Unified post feed layer. Every post-list query in the app goes through
  * `getFeed()`. No call site writes its own `prisma.post.findMany`.
  *
- * Two sort strategies, each with matching cursor semantics so pagination
- * never produces duplicates or gaps:
- *
- *  `latest` — pure chronological (createdAt DESC). Cursor = last item's
- *  createdAt; next page queries `createdAt < cursor`. Because the sort key
- *  IS the cursor key, overlap is impossible.
- *
- *  `recommended` — engagement-ranked first page (30-day window), then
- *  chronological tail. The first page's `nextCursor` is set to
- *  `MIN(createdAt)` of the returned posts — NOT the last item in ranked
- *  order. This guarantees Phase 2 (`createdAt < MIN`) can never re-fetch
- *  a first-page post, regardless of how engagement reshuffles createdAt.
+ * Chronological lists use compound time/id keysets. Recommendation ranks
+ * bounded chronological windows and carries their fixed remaining IDs plus
+ * the consumed chronological boundary in a signed continuation. Old For You
+ * timestamps/keysets still continue as chronological tails.
  */
 
 // ─── Constants ───────────────────────────────────────────────
@@ -68,7 +61,7 @@ export interface FeedFilter {
 
 interface FeedQueryBase {
   filter?: FeedFilter
-  /** ISO timestamp of the pagination boundary. */
+  /** Opaque continuation or chronological keyset at legacy call sites. */
   cursor?: string
   /** Max posts to return (callers should clamp 1–50). */
   take: number
@@ -100,14 +93,17 @@ export async function getFeed(query: FeedQuery): Promise<FeedResult> {
   const { sort, cursor, userId, filter = {}, order, dedupeByAuthor, postWhere } = query
   const take = normalizePageSize(query.take)
 
-  // Recommended Phase 1: engagement-ranked first page (no cursor).
-  if (sort === 'recommended' && !cursor) {
-    return recommendedFirstPage(userId, take)
+  if (sort === 'recommended') {
+    if (!cursor) return recommendationPage(userId, take)
+    if (cursor.startsWith('r1.')) {
+      const state = decodeRecommendationCursor(cursor, userId)
+      if (!state) throw new Error('Invalid recommendation cursor.')
+      return recommendationPage(userId, take, state)
+    }
   }
 
-  // Everything else: chronological with cursor + filter.
-  // Recommended Phase 2 (cursor present) always restricts to root posts,
-  // matching the Phase 1 SQL's `parentId IS NULL`.
+  // Legacy For You timestamps/keysets continue chronologically, rather than
+  // interpreting a cursor emitted by the old algorithm as a new ranked window.
   return chronologicalPage({
     userId,
     take,
@@ -119,69 +115,90 @@ export async function getFeed(query: FeedQuery): Promise<FeedResult> {
   })
 }
 
-// ─── Recommended — first page only ───────────────────────────
+// ─── Recommendation ──────────────────────────────────────────
 
-/**
- * Engagement-ranked first page from a 30-day candidate window.
- *
- * Score = engagement × recency_mult (× follow_mult when logged in).
- * If the window yields fewer posts than requested, the remainder is
- * filled chronologically so the first page is always full.
- *
- * `nextCursor` = MIN(createdAt) of all returned posts, ensuring the
- * chronological Phase 2 starts strictly before the oldest recommended
- * post — zero overlap.
- */
-async function recommendedFirstPage(
+async function nextRecommendationWindow(
   userId: string | undefined,
-  take: number,
-): Promise<FeedResult> {
-  try {
-    const ranked: { id: string }[] = userId
-      ? await prisma.$queryRawUnsafe(RECOMMENDED_SQL_WITH_FOLLOWING, userId, take)
-      : await prisma.$queryRawUnsafe(RECOMMENDED_SQL_ANONYMOUS, take)
-
-    const ids = (ranked as { id: string }[]).map((r) => r.id)
-
-    if (ids.length === 0) {
-      return chronologicalPage({ userId, take, order: 'desc', filter: { parentId: 'root' } })
-    }
-
-    const posts = await prisma.post.findMany({
-      where: { id: { in: ids }, deletedAt: null },
-      include: postInclude(userId),
-    })
-
-    // Re-sort to match the ranked order from SQL.
-    const orderMap = new Map(ids.map((id, i) => [id, i]))
-    posts.sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0))
-
-    // If the 30-day window was smaller than `take`, pad with chronological
-    // posts older than the oldest recommended post.
-    if (posts.length < take) {
-      const oldestPost = posts.reduce((a, b) => (a.createdAt < b.createdAt ? a : b))
-      const fill = await chronologicalPage({
-        userId,
-        take: take - posts.length,
-        cursor: `${oldestPost.createdAt.toISOString()}|${oldestPost.id}`,
-        order: 'desc',
-        filter: { parentId: 'root' },
-      })
-      return {
-        posts: [...posts, ...fill.posts],
-        nextCursor: fill.nextCursor,
-      }
-    }
-
-    return { posts, nextCursor: minCreatedAt(posts).toISOString() }
-  } catch (e) {
-    console.error('recommendedFirstPage error, falling back to chronological:', e)
-    return chronologicalPage({ userId, take, order: 'desc', filter: { parentId: 'root' } })
+  boundary?: RecommendationCursor['boundary'],
+): Promise<RecommendationCursor | null> {
+  const before = boundary
+    ? Prisma.sql`AND (p."createdAt", p.id) < (${new Date(boundary.time)}, ${boundary.id})`
+    : Prisma.empty
+  const followed = userId
+    ? Prisma.sql`EXISTS (SELECT 1 FROM "Follow" f
+        WHERE f."followerId" = ${userId} AND f."followingId" = c."authorId")`
+    : Prisma.sql`false`
+  // The existing partial root/deleted covering index bounds the chronological
+  // candidate read before ranking or following lookup. Only 50 candidates
+  // are scored; one extra narrow row answers whether an older window exists.
+  const rows = await prisma.$queryRaw<RecommendationCandidate[]>(Prisma.sql`
+    WITH candidates AS MATERIALIZED (
+      SELECT p.id, p."authorId", p."createdAt", p."likeCount", p."replyCount",
+        p."repostCount", p."bookmarkCount"
+      FROM "Post" p
+      WHERE p."parentId" IS NULL AND p."deletedAt" IS NULL
+        ${before}
+      ORDER BY p."createdAt" DESC, p.id DESC
+      LIMIT ${RECOMMENDATION_WINDOW + 1}
+    )
+    SELECT c.*, ${followed} AS following
+    FROM candidates c
+    ORDER BY c."createdAt" DESC, c.id DESC
+  `)
+  const candidates = rows.slice(0, RECOMMENDATION_WINDOW)
+  const oldest = candidates.at(-1)
+  if (!oldest) return null
+  return {
+    boundary: { time: oldest.createdAt.toISOString(), id: oldest.id },
+    remaining: rankRecommendationWindow(candidates, new Date()).map(post => post.id),
+    hasMore: rows.length > RECOMMENDATION_WINDOW,
   }
 }
 
-const minCreatedAt = (posts: FeedPost[]): Date =>
-  posts.reduce((min, p) => (p.createdAt < min ? p.createdAt : min), posts[0].createdAt)
+function nextRecommendationCursor(state: RecommendationCursor, userId?: string): string | null {
+  return state.remaining.length || state.hasMore ? encodeRecommendationCursor(state, userId) : null
+}
+
+async function recommendationPage(userId: string | undefined, take: number, initial?: RecommendationCursor): Promise<FeedResult> {
+  let state = initial
+  let fromCursor = !!initial
+  // At most two windows/attempts, including one recovery from concurrent
+  // deletion. A returned cursor always marks progress, even in that rare
+  // case when every just-selected candidate was deleted before hydration.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!state || (!state.remaining.length && state.hasMore)) {
+      state = await nextRecommendationWindow(userId, state?.boundary) ?? undefined
+      fromCursor = false
+    }
+    if (!state) return { posts: [], nextCursor: null }
+
+    // A continuation stores ranks, not content: re-check live eligibility
+    // before choosing this page, never hydrate an entire unconsumed window.
+    if (fromCursor && state.remaining.length) {
+      const live = await prisma.post.findMany({
+        where: { id: { in: state.remaining }, parentId: null, deletedAt: null },
+        select: { id: true },
+      })
+      const liveIds = new Set(live.map(post => post.id))
+      state = { ...state, remaining: state.remaining.filter(id => liveIds.has(id)) }
+    }
+
+    const ids = state.remaining.slice(0, take)
+    state = { ...state, remaining: state.remaining.slice(take) }
+    if (ids.length) {
+      const hydrated = await prisma.post.findMany({
+        where: { id: { in: ids }, parentId: null, deletedAt: null },
+        include: postInclude(userId),
+      })
+      const byId = new Map(hydrated.map(post => [post.id, post]))
+      const posts = ids.map(id => byId.get(id)).filter((post): post is FeedPost => post !== undefined)
+      if (posts.length) return { posts, nextCursor: nextRecommendationCursor(state, userId) }
+    }
+    if (!state.remaining.length && !state.hasMore) return { posts: [], nextCursor: null }
+    fromCursor = true
+  }
+  return { posts: [], nextCursor: state ? nextRecommendationCursor(state, userId) : null }
+}
 
 // ─── Chronological page ──────────────────────────────────────
 
@@ -265,10 +282,16 @@ async function chronologicalPage(
   if (cursor) {
     const [cursorDate, cursorId] = cursor.split('|')
     const d = new Date(cursorDate)
-    where.OR =
-      order === 'desc'
-        ? [{ createdAt: { lt: d } }, { createdAt: d, id: { lt: cursorId } }]
-        : [{ createdAt: { gt: d } }, { createdAt: d, id: { gt: cursorId } }]
+    if (cursorId) {
+      where.OR =
+        order === 'desc'
+          ? [{ createdAt: { lt: d } }, { createdAt: d, id: { lt: cursorId } }]
+          : [{ createdAt: { gt: d } }, { createdAt: d, id: { gt: cursorId } }]
+    } else {
+      // Bare ISO is the documented legacy For You boundary: strictly older,
+      // never interpret an absent ID as an equality predicate.
+      where.createdAt = order === 'desc' ? { lt: d } : { gt: d }
+    }
   }
 
   if (postWhere) where.AND = [postWhere]
@@ -476,71 +499,3 @@ export async function getNewPosts(params: {
     take,
   })
 }
-
-// ─── Recommended SQL ─────────────────────────────────────────
-
-const RECOMMENDED_SQL_WITH_FOLLOWING = `
-  WITH following AS (
-    SELECT "followingId" FROM "Follow" WHERE "followerId" = $1
-  ),
-  scored AS (
-    SELECT
-      p.id,
-      p."createdAt",
-      (
-        p."likeCount" * 3 +
-        p."repostCount" * 4 +
-        p."replyCount" * 2 +
-        p."bookmarkCount" * 1
-      ) AS engagement,
-      (
-        CASE
-          WHEN p."createdAt" > NOW() - INTERVAL '6 hours'  THEN 4.0
-          WHEN p."createdAt" > NOW() - INTERVAL '24 hours' THEN 2.0
-          WHEN p."createdAt" > NOW() - INTERVAL '72 hours' THEN 1.2
-          ELSE 0.5
-        END
-      ) AS recency_mult,
-      CASE WHEN p."authorId" IN (SELECT "followingId" FROM following) THEN 1.5 ELSE 1.0 END AS follow_mult
-    FROM "Post" p
-    WHERE p."parentId" IS NULL
-      AND p."deletedAt" IS NULL
-      AND p."createdAt" > NOW() - INTERVAL '30 days'
-  )
-  SELECT id FROM scored
-  ORDER BY
-    GREATEST(engagement, 0.01) * recency_mult * follow_mult DESC,
-    "createdAt" DESC
-  LIMIT $2
-`
-
-const RECOMMENDED_SQL_ANONYMOUS = `
-  WITH scored AS (
-    SELECT
-      p.id,
-      p."createdAt",
-      (
-        p."likeCount" * 3 +
-        p."repostCount" * 4 +
-        p."replyCount" * 2 +
-        p."bookmarkCount" * 1
-      ) AS engagement,
-      (
-        CASE
-          WHEN p."createdAt" > NOW() - INTERVAL '6 hours'  THEN 4.0
-          WHEN p."createdAt" > NOW() - INTERVAL '24 hours' THEN 2.0
-          WHEN p."createdAt" > NOW() - INTERVAL '72 hours' THEN 1.2
-          ELSE 0.5
-        END
-      ) AS recency_mult
-    FROM "Post" p
-    WHERE p."parentId" IS NULL
-      AND p."deletedAt" IS NULL
-      AND p."createdAt" > NOW() - INTERVAL '30 days'
-  )
-  SELECT id FROM scored
-  ORDER BY
-    GREATEST(engagement, 0.01) * recency_mult DESC,
-    "createdAt" DESC
-  LIMIT $1
-`
