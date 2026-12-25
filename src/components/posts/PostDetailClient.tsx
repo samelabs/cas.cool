@@ -1,13 +1,13 @@
 'use client'
 
 import { getScrollY, getScrollHeight, scrollToY } from '@/lib/scroll-context'
-import { useRef, useCallback, useState, useEffect, useSyncExternalStore } from 'react'
+import { useRef, useCallback, useMemo, useState, useEffect, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { PostCard, ImagesGrid, renderContent } from '@/components/posts/PostCard'
 import { PostMenu } from '@/components/posts/PostMenu'
 import { PostActions } from '@/components/posts/PostActions'
-import { ImageModal } from '@/components/posts/ImageModal'
 import ReplyBox from '@/components/posts/ReplyBox'
 import MobileReplyBar from '@/components/posts/MobileReplyBar'
 import { useReplyComposer } from '@/components/posts/useReplyComposer'
@@ -16,10 +16,16 @@ import { Avatar } from '@/components/ui/Avatar'
 import FollowButton from '@/components/profile/FollowButton'
 import { VerifiedBadge, FlaskIcon, RepostIcon, CommentIcon } from '@/components/icons'
 import { useCurrentUser } from '@/components/Providers'
+import { useToast } from '@/components/ui/Toast'
 import { postUrl } from '@/lib/shortCode'
 import { cn } from '@/lib/cn'
 import type { SafePost, SafeUser } from '@/lib/types'
 import { t } from '@/lib/i18n'
+
+const ImageModal = dynamic(
+  () => import('@/components/posts/ImageModal').then((m) => ({ default: m.ImageModal })),
+  { ssr: false },
+)
 
 const subscribeToHydration = () => () => {}
 const clientSnapshot = () => true
@@ -53,8 +59,15 @@ function MainPost({ post, onDeleted, authorFollowed = false }: { post: SafePost;
   const isOwnPost = currentUser?.id === author.id
   const [openImage, setOpenImage] = useState(-1)
 
-  const renderedContent = post.content ? renderContent(post.content, post.mentionUsernames) : null
-  const renderedQuotedContent = post.quotedPost?.content ? renderContent(post.quotedPost.content, post.quotedPost?.mentionUsernames) : null
+  const renderedContent = useMemo(
+    () => (post.content ? renderContent(post.content, post.mentionUsernames) : null),
+    [post.content, post.mentionUsernames],
+  )
+  const quotedContent = post.quotedPost?.content ?? null
+  const renderedQuotedContent = useMemo(
+    () => (quotedContent ? renderContent(quotedContent, post.quotedPost?.mentionUsernames) : null),
+    [quotedContent, post.quotedPost?.mentionUsernames],
+  )
 
   // Soft-deleted main post → tombstone
   if (post.deletedAt) {
@@ -251,6 +264,7 @@ export function PostDetailClient({
   authorFollowed = false,
 }: PostDetailClientProps) {
   const router = useRouter()
+  const { showToast } = useToast()
   const listRef = useRef<InfinitePostListHandle | null>(null)
   // Tracks whether the main post has at least one reply. Initialized from
   // the SSR reply list and kept current as replies are injected client-side.
@@ -291,11 +305,11 @@ export function PostDetailClient({
         setAncestorCursor(null)
       }
     } catch {
-      // Keep state so the user can retry
+      showToast(t.feed.failedToLoad, 'error')
     } finally {
       setIsLoadingEarlier(false)
     }
-  }, [postId, ancestorCursor, isLoadingEarlier])
+  }, [postId, ancestorCursor, isLoadingEarlier, showToast])
 
   const handleReady = useCallback((handle: InfinitePostListHandle) => {
     listRef.current = handle

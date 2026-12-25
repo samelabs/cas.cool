@@ -14,18 +14,12 @@
 The user communicates in Chinese, but the **application UI must be 100% English**. Never generate Chinese labels, toasts, placeholders, buttons, or metadata. No exceptions unless explicitly asked for i18n.
 
 ### 2. Don't patch — fix the system
-> "不要打补丁修改，应该规范系统"
-
 When fixing visual/structural issues: establish the system-level foundation first (design tokens, shared component patterns, consistent API shapes), then fix individual components against that system. Never do one-off regex find-replace as a migration strategy. When a batch change breaks something, redo the system, don't patch over it.
 
 ### 3. Reuse, don't replace
-> "复用，不要替换"
-
 When asked to extend a UI area, ADD functionality to the existing component. Never remove it and build a separate replacement.
 
 ### 4. Locate the root cause before coding
-> "先定位准，再修复"
-
 Trace the full data path (schema → query → serialization → component) and state the root cause before touching code. Never guess at a fix and hope.
 
 ### 5. Mobile-first, Twitter/X quality bar

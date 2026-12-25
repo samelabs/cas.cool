@@ -8,6 +8,8 @@ import { VerifiedBadge, HeartIcon, CommentIcon, RepostIcon, MailIcon, UserIcon, 
 import { timeAgo } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 import { SWRInfiniteSeed } from '@/components/posts/SWRInfiniteSeed'
+import { swrFetcher, post as apiPost } from '@/lib/api-client'
+import { useBadges } from '@/components/BadgeProvider'
 import type { SafeNotification, SafeUser } from '@/lib/types'
 
 const PAGE_SIZE = 30
@@ -35,6 +37,7 @@ function NotificationRow({ n }: { n: SafeNotification }) {
   const verified = from.verificationStatus === 'verified'
   return (
     <Link
+      prefetch={false}
       href={
         n.type === 'FOLLOW'
           ? `/u/${username}`
@@ -48,7 +51,7 @@ function NotificationRow({ n }: { n: SafeNotification }) {
                   ? (n.postShortCode ? `/p/${n.postShortCode}` : '/notifications')
                   : `/u/${username}`
       }
-      className="flex gap-3 border-b border-line px-4 py-3 transition-colors hover:bg-canvas/80 focus:outline-none"
+      className="flex gap-3 border-b border-line px-4 py-3 transition-colors hover:bg-surface-hover/50 active:bg-surface-hover"
     >
       <span className="mt-1 shrink-0 text-brand" aria-hidden>
         <NotifIcon type={n.type} />
@@ -80,10 +83,6 @@ interface ApiResponse {
   notifications: SafeNotification[]
   nextCursor: string | null
 }
-
-import { swrFetcher } from '@/lib/api-client'
-import { post as apiPost } from '@/lib/api-client'
-import { useBadges } from '@/components/BadgeProvider'
 
 /**
  * Reusable cursor-based infinite notification list.
@@ -122,7 +121,7 @@ function NotificationListInner({ initialNotifications }: { initialNotifications:
     [basePath],
   )
 
-  const { data, error, isValidating, setSize, size } = useSWRInfinite<ApiResponse>(
+  const { data, error, isValidating, setSize } = useSWRInfinite<ApiResponse>(
     getKey,
     swrFetcher<ApiResponse>,
     { revalidateFirstPage: false },
@@ -173,18 +172,23 @@ function NotificationListInner({ initialNotifications }: { initialNotifications:
   const lastPage = data?.[data.length - 1]
   const reachingEnd = lastPage && lastPage.nextCursor === null && (data?.length ?? 0) > 0
 
+  const paginationInFlight = useRef(false)
   useEffect(() => {
     const el = sentinelRef.current
-    if (!el || reachingEnd) return
+    if (!el || reachingEnd || isValidating) return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isValidating) setSize(size + 1)
+        if (!entries[0]?.isIntersecting || paginationInFlight.current) return
+        paginationInFlight.current = true
+        void setSize((s) => s + 1).finally(() => {
+          paginationInFlight.current = false
+        })
       },
       { rootMargin: '600px' },
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [setSize, size, isValidating, reachingEnd])
+  }, [setSize, isValidating, reachingEnd])
 
   if (allNotifications.length === 0 && error) {
     return (

@@ -344,7 +344,7 @@ export default function MessageThread({
             type="submit"
             disabled={!draft.trim() || sending}
             aria-label={t.messages.send}
-            className="grid place-items-center w-10 h-10 rounded-full bg-brand text-white hover:bg-brand-strong disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+            className="grid place-items-center w-10 h-10 rounded-full bg-brand text-white hover:bg-brand-strong active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed transition-[background-color,transform] duration-150 shrink-0"
           >
             <SendIcon className="w-5 h-5" />
           </button>

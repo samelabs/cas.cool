@@ -69,7 +69,7 @@ async function DiscoverTopics() {
               key={c.casNumber}
               href={`/cas/${c.casNumber}`}
               prefetch={false}
-              className="border-b border-r border-line px-4 py-3 transition-colors last:odd:col-span-2 last:odd:border-r-0 hover:bg-canvas/80"
+              className="border-b border-r border-line px-4 py-3 transition-colors last:odd:col-span-2 last:odd:border-r-0 hover:bg-surface-hover/50 active:bg-surface-hover"
             >
               <p className="text-xs text-ink-muted">#{i + 1}</p>
               <p className="mt-0.5 font-mono text-sm font-semibold text-brand-ink">

@@ -75,12 +75,13 @@ export default function ConversationList({
           <div
             key={id}
             className={cn(
-              'group relative flex items-center gap-3 border-b border-line px-4 py-3 transition-colors hover:bg-canvas/80',
+              'group relative flex items-center gap-3 border-b border-line px-4 py-3 transition-colors hover:bg-surface-hover/50',
               deletingId === id && 'opacity-40',
             )}
           >
             {/* Tap area → open conversation */}
             <Link
+              prefetch={false}
               href={`/messages/${id}`}
               className="flex min-w-0 flex-1 items-center gap-3"
             >
@@ -135,7 +136,7 @@ export default function ConversationList({
                 e.stopPropagation()
                 void handleDelete(id, displayName)
               }}
-              className="shrink-0 rounded-full p-1.5 text-ink-faint transition-colors hover:bg-danger-tint hover:text-danger"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-faint transition-[background-color,color,transform] duration-150 hover:bg-danger-tint hover:text-danger active:scale-90"
               aria-label={t.messages.deleteConversationWith(displayName)}
             >
               <TrashIcon className="h-4 w-4" />

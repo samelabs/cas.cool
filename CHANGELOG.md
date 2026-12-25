@@ -5,6 +5,20 @@ The open-source release is v1.0.0. Change notes are added for versioned
 releases; see [deploy/README.md](deploy/README.md) for tag-triggered
 deployment and rollback.
 
+## [1.2.7] — 2026-12-25
+
+- Standardized single-directory runtime media layout (`data/uploads` and
+  `data/private-uploads`, gitignored and served directly by Nginx without
+  symlinks or parallel shared folders).
+- Improved client-side user-journey performance and polish: lazy-loaded
+  `ImageModal` and memoized content tokenization in `PostDetailClient`,
+  surfaced ancestor-load errors via toast, added `prefetch={false}` and lazy
+  image loading to profile media grids, fixed invisible white-on-white hover
+  states in Explore, Notifications, and Messages, added an in-flight guard to
+  notification pagination, and tightened touch targets.
+- Converged GitHub documentation (`README.md`, `AGENTS.md`, `DEVELOPMENT.md`,
+  `deploy/README.md`) to concise, English-only technical copy without emojis.
+
 ## [1.2.6] — 2026-12-25
 
 - Restored the unified emerald brand theme (`#10b981`) and airy text/glass

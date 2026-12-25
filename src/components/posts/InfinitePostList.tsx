@@ -233,9 +233,9 @@ function InfinitePostListInner({
             .filter((p) => (p.images?.length ?? 0) > 0)
             .flatMap((p) =>
               p.images.map((src, i) => (
-                <Link key={`${p.id}-${i}`} href={postUrl(p)} className="aspect-square overflow-hidden bg-surface-hover">
+                <Link key={`${p.id}-${i}`} href={postUrl(p)} prefetch={false} className="aspect-square overflow-hidden bg-surface-hover">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="" className="h-full w-full object-cover" />
+                  <img src={src} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-opacity duration-150 hover:opacity-90" />
                 </Link>
               )),
             )}
