@@ -43,6 +43,7 @@ yarn-error.log*
 next-env.d.ts
 
 # runtime data — never commit
+/data/
 /public/uploads/
 /private-uploads/
 /logs/

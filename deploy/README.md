@@ -20,7 +20,14 @@
    cp .env.example .env
    chmod 600 .env
    ```
-   Fill in `DATABASE_URL`, `JWT_SECRET`, `UPLOAD_DIR`, and `PRIVATE_UPLOAD_DIR` (absolute, disjoint paths — see [DEVELOPMENT.md](../DEVELOPMENT.md#media-storage-configuration)).
+   Fill in `DATABASE_URL`, `JWT_SECRET`, `UPLOAD_DIR`, and `PRIVATE_UPLOAD_DIR`.
+   Keep runtime media inside the same app directory under `data/` (gitignored, outside `public/`, no symlinks or parallel `*-shared` folders):
+   ```bash
+   mkdir -p /var/www/cascool/data/uploads /var/www/cascool/data/private-uploads
+   chmod 755 /var/www/cascool/data /var/www/cascool/data/uploads
+   chmod 700 /var/www/cascool/data/private-uploads
+   ```
+   Set `UPLOAD_DIR="/var/www/cascool/data/uploads"` and `PRIVATE_UPLOAD_DIR="/var/www/cascool/data/private-uploads"` (see [DEVELOPMENT.md](../DEVELOPMENT.md#media-storage-configuration)).
 
 2. Install dependencies, migrate, and build:
    ```bash

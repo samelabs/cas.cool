@@ -165,25 +165,21 @@ Rules:
 
 - Both must be **absolute paths** and **disjoint directory trees** (a missing,
   relative, or overlapping pair fails loudly at the first media operation —
-  there is no cwd fallback). Symlinks to shared storage outside the app
-  directory are fine and are the reason this is runtime env: a literal
-  cwd-joined media path would be statically followed by the Next.js build's
-  output file tracing and drag shared storage into the build.
+  there is no cwd fallback). Keep them under a single gitignored `data/`
+  directory inside the app checkout (`<app>/data/uploads` and
+  `<app>/data/private-uploads`) rather than inside `public/` or behind
+  symlinks, so Next.js build output file tracing never touches runtime media.
 - These values must never be inlined via the `next.config` `env` field or a
   `NEXT_PUBLIC_*` name — they are runtime configuration, not build constants.
-- The reverse proxy's `/uploads/` alias MUST map to the **same physical
-  storage** `UPLOAD_DIR` points at (when the proxy serves `/uploads/`
-  directly). A mismatch makes the app and the proxy disagree about what
-  exists.
+- The reverse proxy's `/uploads/` alias MUST point directly at the physical
+  directory `UPLOAD_DIR` points at (no symlinks). A mismatch makes the app and
+  the proxy disagree about what exists.
 
-Keep both roots in persistent storage across releases and include them in
-backups. Any future migration that changes public or private media paths needs
-a specific storage verification and recovery plan; it is not part of every
-release.
+Include `data/` in server backups.
 
 ## Never commit
 
-`.env`, `public/uploads/`, `private-uploads/`, `logs/`, `node_modules/` — all gitignored; keep
+`.env`, `data/`, `public/uploads/`, `private-uploads/`, `logs/`, `node_modules/` — all gitignored; keep
 it that way.
 
 ## Mentions (@username rendering rule)
