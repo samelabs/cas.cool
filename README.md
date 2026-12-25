@@ -248,7 +248,7 @@ npm run db:deploy
 npm run dev
 ```
 
-浏览器打开 `http://localhost:3000`。维护线上站点时，按[发版手册](deploy/RELEASE.md)操作；反向代理配置见[部署配置说明](deploy/README.md)。
+浏览器打开 `http://localhost:3000`。生产部署（systemd + Nginx + Tag 自动部署）见[部署说明](deploy/README.md)。
 
 <details>
 <summary><b>📁 项目结构</b></summary>
@@ -286,9 +286,9 @@ cas.cool/
 │   ├── schema.prisma            # 数据库 Schema（唯一真相来源）
 │   └── migrations/              # SQL 迁移
 ├── deploy/
+│   ├── cascool.service.example  # systemd 服务单元模板
 │   ├── nginx.conf.template      # Nginx 部署模板
-│   └── README.md                # 部署与反代配置说明
-├── ecosystem.config.cjs          # PM2 进程配置示例
+│   └── README.md                # 部署、反代与 Tag 自动发布说明
 └── .env.example                  # 环境变量模板
 ```
 
@@ -577,9 +577,8 @@ The full standard flow (environment, install, migrations, checks) lives in
 npm run dev
 ```
 
-Open `http://localhost:3000`. For the live site, follow the
-[release runbook](deploy/RELEASE.md). For Nginx setup, see the
-[reverse proxy guide](deploy/README.md).
+Open `http://localhost:3000`. For production deployment (systemd, Nginx,
+and tag-triggered CI/CD), see [deploy/README.md](deploy/README.md).
 
 <details>
 <summary><b>📁 Project Structure</b></summary>
@@ -617,9 +616,9 @@ cas.cool/
 │   ├── schema.prisma            # Database schema (single source of truth)
 │   └── migrations/              # SQL migrations
 ├── deploy/
+│   ├── cascool.service.example  # systemd unit template
 │   ├── nginx.conf.template      # Nginx deployment template
-│   └── README.md                # Deployment and reverse proxy setup
-├── ecosystem.config.cjs          # PM2 process config example
+│   └── README.md                # Deployment, proxy & tag CI/CD guide
 └── .env.example                  # Environment variable template
 ```
 

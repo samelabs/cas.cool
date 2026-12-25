@@ -169,8 +169,8 @@ chemical associations are stored in `Chemical`; there is no general tag table.
   - `/cas/sitemap.xml`: Bounded to the top 50,000 registered chemicals by post count without arbitrary exclusions — not exhaustive.
   - `/robots.txt`: Points crawlers to all sitemaps with concise crawl rules (`allow: /`, `disallow: /api/`), leaving private/personal route protection to server authentication.
 - **Deployment & Proxy Topology:**
-  - `ecosystem.config.cjs` uses relative paths (`__dirname`) and environment variables (`PM2_APP_NAME`, `PORT`) without hardcoded machine paths.
-  - Reverse proxy (Nginx) forwards `X-Real-IP` and `X-Forwarded-For` to preserve the rate limiting trust boundary.
+  - Single checkout directory managed directly by `systemd` (`deploy/cascool.service.example`) and deployed via tag-triggered GitHub Actions (`.github/workflows/deploy.yml`).
+  - Reverse proxy (Nginx) uses upstream keepalive, serves `/_next/static/` and `/uploads/` directly, and forwards `X-Real-IP` and `X-Forwarded-For` to preserve the rate limiting trust boundary.
   - `/llms.txt` is dynamic (`src/app/llms.txt/route.ts`) reflecting the live database `SiteConfig`; it is not statically aliased in Nginx.
 
 ## Change rule

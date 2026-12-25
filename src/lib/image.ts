@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { writeFile, mkdir } from 'fs/promises'
+import { chmod, writeFile, mkdir } from 'fs/promises'
 import path from 'path'
 import { randomUUID } from 'crypto'
 import {
@@ -147,10 +147,13 @@ export async function processAndStoreImage(
 
   // Animated GIF: pass through untouched so animation survives — but
   // bounded by the tighter GIF-specific cap (see MAX_GIF_BYTES).
+  const fileMode = isPrivate ? 0o600 : 0o644
   if (magicKind === 'gif') {
     if (buffer.length > MAX_GIF_BYTES) return null
     const filename = `${randomUUID()}.gif`
-    await writeFile(path.join(targetDir, filename), buffer)
+    const filePath = path.join(targetDir, filename)
+    await writeFile(filePath, buffer)
+    await chmod(filePath, fileMode).catch(() => {})
     return { url: `${urlPrefix}/${filename}`, filename, bytes: buffer.length, kind: 'gif', storage: isPrivate ? 'private' : 'public' }
   }
 
@@ -173,6 +176,8 @@ export async function processAndStoreImage(
   }
 
   const filename = `${randomUUID()}.webp`
-  await writeFile(path.join(targetDir, filename), out)
+  const filePath = path.join(targetDir, filename)
+  await writeFile(filePath, out)
+  await chmod(filePath, fileMode).catch(() => {})
   return { url: `${urlPrefix}/${filename}`, filename, bytes: out.length, kind: 'webp', storage: isPrivate ? 'private' : 'public' }
 }

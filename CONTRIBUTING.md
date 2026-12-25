@@ -117,7 +117,7 @@ See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the full standard flow
 3. Review the staged diff, run `git diff --cached --check`, and commit with a clear type prefix.
 4. Push the task branch and open a PR into `main`. Include the scope and actual verification and wait for `CI / checks`.
 
-Approved releases follow the [release runbook](deploy/RELEASE.md); a PR or a branch push is not a deployment.
+Production deployments are triggered by pushing a semantic version tag (`vX.Y.Z`); see [deploy/README.md](deploy/README.md). A PR or branch push runs CI checks only.
 
 ### Commit Message Format
 

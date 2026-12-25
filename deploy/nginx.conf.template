@@ -1,10 +1,37 @@
-# Nginx configuration template for cascool
-# Replace placeholders:
-#   ${DOMAIN}        - your production domain (e.g. cas.cool)
-#   ${APP_DIR}       - absolute path to application deployment directory (e.g. /var/www/cascool)
-#   ${SSL_CERT_PATH} - path to SSL fullchain.pem
-#   ${SSL_KEY_PATH}  - path to SSL privkey.pem
-#   ${UPSTREAM_PORT} - local Next.js port (e.g. 3000)
+# Production Nginx configuration template for cascool.
+#
+# Replace placeholders before enabling:
+#   ${DOMAIN}        - public domain (e.g. cas.cool)
+#   ${APP_DIR}       - single application directory (e.g. /var/www/cascool)
+#   ${UPLOAD_DIR}    - physical public uploads directory (matches UPLOAD_DIR env)
+#   ${SSL_CERT_PATH} - path to TLS fullchain.pem
+#   ${SSL_KEY_PATH}  - path to TLS privkey.pem
+#   ${UPSTREAM_PORT} - local Next.js port (default: 3000)
+#
+# Optional anonymous page micro-cache:
+#   Define a cache zone in nginx.conf http{} (or above server{}):
+#     proxy_cache_path /var/cache/nginx/cascool levels=1:2 keys_zone=cascool_pages:32m
+#                      max_size=512m inactive=10m use_temp_path=off;
+#     limit_req_zone $binary_remote_addr zone=cascool_anon:10m rate=15r/s;
+
+upstream cascool_web {
+    server 127.0.0.1:${UPSTREAM_PORT};
+    keepalive 32;
+    keepalive_timeout 4s;
+}
+
+# Only upgrade when the client explicitly asks for it; regular HTTP/1.1 traffic
+# clears Connection so Nginx reuses the upstream keepalive pool.
+map $http_upgrade $cascool_connection_upgrade {
+    default upgrade;
+    ""      "";
+}
+
+# Bypass anonymous page cache for authenticated sessions.
+map $http_cookie $cascool_skip_cache {
+    default             0;
+    "~*feed_session="   1;
+}
 
 server {
     listen 443 ssl http2;
@@ -31,10 +58,11 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
-    client_max_body_size 50M;
+    client_max_body_size 12M;
     charset utf-8;
 
-    # Static assets built by Next.js — served directly by Nginx
+    # Immutable Next.js build assets — served directly by Nginx from the
+    # single application directory (never hits Node.js).
     location /_next/static/ {
         alias ${APP_DIR}/.next/static/;
         expires 365d;
@@ -42,26 +70,39 @@ server {
         access_log off;
     }
 
-    # Uploaded media files — this alias MUST resolve to the SAME physical
-    # storage as the app's UPLOAD_DIR env (follow symlinks when comparing;
-    # see deploy/README.md §5 and src/lib/media-storage.ts).
+    # Public uploaded media — MUST resolve to the same physical storage as
+    # the app's UPLOAD_DIR env. PRIVATE_UPLOAD_DIR must NEVER be exposed here.
     location /uploads/ {
-        alias ${APP_DIR}/public/uploads/;
+        alias ${UPLOAD_DIR}/;
         expires 30d;
         add_header Cache-Control "public, max-age=2592000";
         access_log off;
     }
 
-    # NOTE: /llms.txt is dynamic (src/app/llms.txt/route.ts) and reads SiteConfig.
-    # Do NOT alias /llms.txt to a static file. Let it fall through to the Next.js app.
+    # NOTE: /llms.txt is generated dynamically from SiteConfig (src/app/llms.txt/route.ts).
+    # Do NOT statically alias it; let it proxy through location /.
 
-    # API routes & rate limit trust boundary:
-    # Preserve client remote IP in X-Real-IP and proxy_add_x_forwarded_for
-    # so route handlers can enforce rate limiting by IP.
-    location /api/ {
-        client_max_body_size 50M;
-        proxy_pass http://127.0.0.1:${UPSTREAM_PORT};
+    # MCP streamable HTTP endpoint (no buffering, no cache).
+    location = /mcp {
+        proxy_pass http://cascool_web;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    # REST API routes: preserve real client IP for per-IP rate limiting.
+    location ^~ /api/ {
+        client_max_body_size 12M;
+        proxy_pass http://cascool_web;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -73,15 +114,15 @@ server {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:${UPSTREAM_PORT};
+        proxy_pass http://cascool_web;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $cascool_connection_upgrade;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_cache_bypass $http_upgrade;
+        proxy_connect_timeout 5s;
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
     }

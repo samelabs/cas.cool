@@ -1,7 +1,7 @@
 # Development Workflow — Standard Flow
 
-The standard way to set up and check this repository. For publishing and
-operating the live CAS.cool site, use the [release runbook](deploy/RELEASE.md).
+The standard way to set up and check this repository. For production hosting
+and tag-triggered releases, see [deploy/README.md](deploy/README.md).
 If actual behavior drifts from the docs, update them in the same change.
 
 ## Prerequisites
@@ -137,20 +137,20 @@ npm run dev            # http://localhost:3000
 
 ## Production releases
 
-The [release runbook](deploy/RELEASE.md) is the authority for the Git, tag,
-verification and rollback steps. [Reverse proxy setup](deploy/README.md) and
-media configuration below apply to the runtime, not the release procedure.
+Production uses a single checkout directory managed by native `systemd` and
+deployed automatically when a semantic version tag (`vX.Y.Z`) is pushed
+(`.github/workflows/deploy.yml`). See [deploy/README.md](deploy/README.md)
+for server setup, Nginx configuration, and tag rollback.
 
 ## Public post read budget
 
-Signed-out `/p/[code]` renders use up to four additional PostgreSQL connections
-per Next.js process, separate from `DB_POOL_MAX`. The public post read waits
-up to eight seconds for a connection and sets a 12-second database statement
-deadline and an 18-second transaction deadline. A client closing the page
-does not directly cancel a PostgreSQL query in the self-hosted Next.js runtime;
-these limits bound the work without shortening the limits for signed-in
-visitors, REST, MCP, writes or other pages. Size the database connection budget
-for both pools when deploying additional Next.js processes.
+Signed-out `/p/[code]` renders use a separate bounded PostgreSQL pool
+(default `PUBLIC_POST_POOL_MAX=8`) with an 8-second connection acquire timeout,
+a 12-second statement deadline, and an 18-second transaction deadline. A client
+closing the page does not directly cancel a PostgreSQL query in the self-hosted
+Next.js runtime; these limits bound anonymous detail traffic without affecting
+signed-in visitors, REST, MCP, or writes. Size your database `max_connections`
+budget for both `DB_POOL_MAX` and `PUBLIC_POST_POOL_MAX`.
 
 ## Media storage configuration
 

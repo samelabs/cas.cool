@@ -20,9 +20,9 @@ const eslintConfig = defineConfig([
   },
   globalIgnores([
     ".next/**",
+    ".tmp/**",
     "out/**",
     "build/**",
-    "services/public-api/dist/**",
     "next-env.d.ts",
   ]),
 ]);

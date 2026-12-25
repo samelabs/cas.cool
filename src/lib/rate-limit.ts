@@ -22,14 +22,16 @@ interface Bucket {
 
 const GC_INTERVAL_MS = 5 * 60_000
 const STALE_MS = 10 * 60_000
+/** Hard cap on tracked identity buckets to bound memory under high-cardinality IP floods. */
+export const MAX_BUCKETS = 20_000
 
-// Single global map — all tiers share it, keyed by `${tier}:${identity}`.
+// Single global map — all tiers share it, keyed by `${capacity}:${identity}`.
 const buckets = new Map<string, Bucket>()
 let lastGc = Date.now()
 
-function gc(): void {
+function gc(force = false): void {
   const now = Date.now()
-  if (now - lastGc < GC_INTERVAL_MS) return
+  if (!force && now - lastGc < GC_INTERVAL_MS) return
   lastGc = now
   for (const [key, bucket] of buckets) {
     if (now - bucket.updatedAt >= STALE_MS) buckets.delete(key)
@@ -51,6 +53,14 @@ export function consume(
   const existing = buckets.get(key)
 
   if (!existing) {
+    if (buckets.size >= MAX_BUCKETS) {
+      gc(true)
+      while (buckets.size >= MAX_BUCKETS) {
+        const oldest = buckets.keys().next().value
+        if (oldest === undefined) break
+        buckets.delete(oldest)
+      }
+    }
     buckets.set(key, { tokens: capacity - 1, updatedAt: now })
     return true
   }
@@ -58,10 +68,18 @@ export function consume(
   const refill = ((now - existing.updatedAt) * refillPerMinute) / 60_000
   existing.tokens = Math.min(capacity, existing.tokens + refill)
   existing.updatedAt = now
+  // Refresh LRU recency so active identities survive cap eviction.
+  buckets.delete(key)
+  buckets.set(key, existing)
 
   if (existing.tokens < 1) return false
   existing.tokens -= 1
   return true
+}
+
+/** Current tracked bucket count (for diagnostics & tests). */
+export function _bucketCountForTest(): number {
+  return buckets.size
 }
 
 // ── Tier presets ──────────────────────────────────────────────

@@ -3,7 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { Pool } from 'pg'
 
 const PUBLIC_POST_BUDGET = {
-  connections: 4,
+  connections: Number(process.env.PUBLIC_POST_POOL_MAX) || 8,
   acquireMs: 8_000,
   statementMs: 12_000,
   transactionMs: 18_000,
@@ -18,6 +18,7 @@ export function createPublicPostReader(
     application_name: 'cascool-public-post',
     max: budget.connections,
     connectionTimeoutMillis: budget.acquireMs,
+    idleTimeoutMillis: 30_000,
     statement_timeout: budget.statementMs,
   })
   const client = new PrismaClient({ adapter: new PrismaPg(pool) })

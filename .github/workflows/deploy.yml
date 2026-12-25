@@ -1,0 +1,158 @@
+name: Deploy
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Git tag to deploy or roll back to (e.g. v1.2.5)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cascool
+          POSTGRES_PASSWORD: cascool
+          POSTGRES_DB: cascool
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cascool"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://cascool:cascool@localhost:5432/cascool?schema=public
+      JWT_SECRET: ci-only-secret
+
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+
+    steps:
+      - name: Resolve target tag
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid release tag: $TAG (expected vX.Y.Z)" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify tag matches VERSION manifests
+        run: |
+          node scripts/release/version-check.mjs
+          EXPECTED="v$(tr -d '[:space:]' < VERSION)"
+          if [ "${{ steps.resolve.outputs.tag }}" != "$EXPECTED" ]; then
+            echo "Tag ${{ steps.resolve.outputs.tag }} does not match VERSION ($EXPECTED)" >&2
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npx prisma migrate deploy
+      - run: npm run build
+      - run: npm test
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Check deployment secrets
+        id: check
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then
+            echo "DEPLOY_HOST secret is not set; skipping remote deployment."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy tag via SSH
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE || 'cascool' }}
+          DEPLOY_APP_PORT: ${{ vars.DEPLOY_APP_PORT || '3000' }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "TAG='${TAG}' DEPLOY_DIR='${DEPLOY_DIR}' DEPLOY_SERVICE='${DEPLOY_SERVICE}' DEPLOY_APP_PORT='${DEPLOY_APP_PORT}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$DEPLOY_DIR"
+          test -f .env
+
+          git fetch --tags --prune origin
+          git checkout --force "refs/tags/${TAG}"
+
+          set -a
+          . ./.env
+          set +a
+
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          npm run build
+
+          sudo systemctl restart "$DEPLOY_SERVICE"
+          sudo systemctl is-active --quiet "$DEPLOY_SERVICE"
+
+          for i in $(seq 1 20); do
+            code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:${DEPLOY_APP_PORT}/" || true)"
+            if [ "$code" = "200" ]; then
+              echo "Deployed ${TAG} cleanly (HTTP 200 on 127.0.0.1:${DEPLOY_APP_PORT})"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "Health check failed after restarting ${DEPLOY_SERVICE}" >&2
+          exit 1
+          REMOTE

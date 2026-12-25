@@ -11,7 +11,12 @@ import TimelineTopBar from '@/components/posts/TimelineTopBar'
 import { FlaskIcon } from '@/components/icons'
 import { cn } from '@/lib/cn'
 import { FEED_PAGE_SIZE } from '@/lib/feed-constants'
-import { PULL_REFRESH_THRESHOLD, usePullToRefresh } from '@/lib/usePullToRefresh'
+import {
+  PULL_REFRESH_HOLD_OFFSET,
+  PULL_REFRESH_THRESHOLD,
+  type PullRefreshPhase,
+  usePullToRefresh,
+} from '@/lib/usePullToRefresh'
 import { useTimelineRefresh } from '@/components/layout/TimelineActionsContext'
 import { useBrowseScroll } from '@/components/posts/BrowseStateProvider'
 import type { SafePost } from '@/lib/types'
@@ -45,58 +50,118 @@ export interface TimelineFeedProps {
 
 type TabId = 'foryou' | 'latest' | 'following'
 
-// ─── Pull-to-refresh indicator ──────────────────────────────
+// ─── Pull-to-refresh tray ───────────────────────────────────
+
+const RING_RADIUS = 8
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 /**
- * Fixed overlay — deliberately OUT of the document flow. The previous
- * in-flow indicator grew a container height while pulling, pushing the
- * whole feed down and accounting for the measured pull-to-refresh CLS
- * 0.061 (Chromium, docs/FEED-PERF.md). An overlay cannot shift content;
- * progress is carried by rotation/opacity and a small translateY.
+ * Recessed pull-to-refresh tray positioned behind the translated feed surface.
+ *
+ * Out of document flow (absolute, zero height impact) while the feed body
+ * moves via GPU `translate3d` — preserves CLS = 0.0000 while delivering
+ * tactile rubber-band pull, threshold feedback (`isArmed`), docked refresh
+ * state, and smooth spring-back without floating over tabs or posts.
  */
 function PullIndicator({
   pullDistance,
   threshold,
-  isPulling,
-  isRefreshing,
+  phase,
 }: {
   pullDistance: number
   threshold: number
-  isPulling: boolean
-  isRefreshing: boolean
+  phase: PullRefreshPhase
 }) {
-  if (pullDistance === 0 && !isRefreshing) return null
+  if (phase === 'idle') return null
 
   const progress = Math.min(pullDistance / threshold, 1)
-  const drop = isRefreshing ? 32 : pullDistance
+  const isRefreshing = phase === 'refreshing'
+  const isArmed = phase === 'armed'
+  const isPulling = phase === 'pulling' || phase === 'armed'
+  const visibleHeight = Math.max(pullDistance, isRefreshing ? PULL_REFRESH_HOLD_OFFSET : 0)
+  const opacity = isRefreshing ? 1 : phase === 'settling' ? 0 : Math.min(Math.max(progress * 1.15, 0.2), 1)
+  const label = isRefreshing
+    ? t.feed.refreshing
+    : isArmed
+      ? t.feed.releaseToRefresh
+      : t.feed.pullToRefresh
 
   return (
     <div
-      className="pointer-events-none fixed left-1/2 top-16 z-40 -translate-x-1/2"
+      aria-live="polite"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center overflow-hidden select-none',
+        !isPulling && 'transition-opacity duration-200 motion-reduce:transition-none',
+      )}
+      style={{
+        height: `${PULL_REFRESH_HOLD_OFFSET}px`,
+        opacity,
+        transform: `translate3d(0, ${Math.max(0, (visibleHeight - PULL_REFRESH_HOLD_OFFSET) * 0.45)}px, 0)`,
+      }}
     >
-      {isRefreshing && <span role="status" className="sr-only">{t.feed.refreshing}</span>}
-      <div
-        aria-hidden
-        className={cn('grid h-9 w-9 place-items-center rounded-full bg-surface shadow-md ring-1 ring-line',
-          !isPulling && 'transition-[transform,opacity] duration-200 motion-reduce:transition-none')}
-        style={{
-          opacity: isRefreshing ? 1 : Math.max(progress, 0.15),
-          transform: `translateY(${drop}px)`,
-        }}
-      >
-        <svg
-          className={cn('h-5 w-5 text-brand', isRefreshing && 'animate-spin motion-reduce:animate-none')}
-          style={isRefreshing ? undefined : { transform: `rotate(${progress * 270}deg)` }}
-          viewBox="0 0 24 24"
-          fill="none"
+      <div className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+        <span
+          aria-hidden
+          className={cn(
+            'relative grid h-6 w-6 place-items-center transition-transform duration-150 motion-reduce:transition-none',
+            isArmed && 'scale-105',
+          )}
         >
-          <path
-            d="M12 2a10 10 0 0 1 10 10"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-        </svg>
+          {isRefreshing ? (
+            <svg className="h-5 w-5 animate-spin text-brand motion-reduce:animate-none" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r={RING_RADIUS} stroke="currentColor" strokeOpacity="0.2" strokeWidth="2.25" />
+              <path
+                d="M12 4a8 8 0 0 1 8 8"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : (
+            <>
+              <svg className="h-5 w-5 -rotate-90" viewBox="0 0 24 24" fill="none">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r={RING_RADIUS}
+                  className="text-line-strong"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r={RING_RADIUS}
+                  className={isArmed ? 'text-brand' : 'text-brand/75'}
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
+                />
+              </svg>
+              <svg
+                className={cn(
+                  'absolute h-2.5 w-2.5 transition-transform duration-150 motion-reduce:transition-none',
+                  isArmed ? 'rotate-180 text-brand' : 'text-ink-muted',
+                )}
+                viewBox="0 0 12 12"
+                fill="none"
+              >
+                <path
+                  d="M6 2.5v7M3 6.75 6 9.5l3-2.75"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </>
+          )}
+        </span>
+        <span role={isRefreshing ? 'status' : undefined} className={cn(isArmed && 'text-brand-ink')}>
+          {label}
+        </span>
       </div>
     </div>
   )
@@ -390,7 +455,7 @@ function TimelineFeedInner({
   }, [tab, data, mutate, mutatePage, cache, setSize, showToast, updatePages])
 
   const refreshOnPull = useCallback(async () => { await refreshNewPosts() }, [refreshNewPosts])
-  const { pullDistance, isPulling, isRefreshing } = usePullToRefresh({
+  const { pullDistance, phase, isPulling, isActive: isPullActive } = usePullToRefresh({
     onRefresh: refreshOnPull,
     disabled: refreshing,
   })
@@ -543,20 +608,12 @@ function TimelineFeedInner({
     [onTabChange],
   )
 
-  const showBanner = tab === 'latest' && newPostsCount > 0 && !refreshing
+  const showBanner = tab === 'latest' && newPostsCount > 0 && !refreshing && !isPullActive
+  const showTopRefreshBar = refreshing && !isPullActive
 
   return (
     <>
-      <PullIndicator
-        pullDistance={pullDistance}
-        threshold={PULL_REFRESH_THRESHOLD}
-        isPulling={isPulling}
-        isRefreshing={isRefreshing || refreshing}
-      />
-
       <Tabs tab={tab} isLoggedIn={isLoggedIn} onChange={handleTabChange} />
-
-      <TimelineTopBar onPosted={handlePosted} />
 
       {showBanner && (
         <NewPostsBanner
@@ -565,59 +622,87 @@ function TimelineFeedInner({
         />
       )}
 
-      {posts.length === 0 && !!data && !isValidating && !error && !hasMore ? (
-        <div className="px-4 py-16 text-center text-ink-muted">
-          <FlaskIcon className="mx-auto mb-3 h-10 w-10 text-ink-faint" />
-          <p className="text-lg font-semibold text-ink-muted">
-            {tab === 'following'
-              ? t.feed.noPostsFollowing
-              : t.feed.noPostsYet}
-          </p>
-          <p className="mt-1 text-sm">
-            {tab === 'following'
-              ? t.feed.followingEmptyHint
-              : t.feed.forYouEmptyHint}
-          </p>
+      <div className="relative">
+        {showTopRefreshBar && (
+          <div
+            role="status"
+            aria-label={t.feed.refreshing}
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-brand/15"
+          >
+            <div className="h-full w-full animate-pulse bg-brand" />
+          </div>
+        )}
+
+        <PullIndicator
+          pullDistance={pullDistance}
+          threshold={PULL_REFRESH_THRESHOLD}
+          phase={phase}
+        />
+
+        <div
+          className={cn(
+            'relative bg-surface',
+            isPullActive && !isPulling && 'transition-transform duration-200 ease-out motion-reduce:transition-none',
+          )}
+          style={isPullActive ? { transform: `translate3d(0, ${pullDistance}px, 0)` } : undefined}
+        >
+          <TimelineTopBar onPosted={handlePosted} />
+
+          {posts.length === 0 && !!data && !isValidating && !error && !hasMore ? (
+            <div className="px-4 py-16 text-center text-ink-muted">
+              <FlaskIcon className="mx-auto mb-3 h-10 w-10 text-ink-faint" />
+              <p className="text-lg font-semibold text-ink-muted">
+                {tab === 'following'
+                  ? t.feed.noPostsFollowing
+                  : t.feed.noPostsYet}
+              </p>
+              <p className="mt-1 text-sm">
+                {tab === 'following'
+                  ? t.feed.followingEmptyHint
+                  : t.feed.forYouEmptyHint}
+              </p>
+            </div>
+          ) : (
+            <>
+              {posts.map((p) => (
+                <PostCard key={p.id} post={p} onDeleted={handleDeleted} />
+              ))}
+
+              {!data && !error && (
+                <div className="py-6 text-center text-sm text-ink-faint">
+                  {t.common.loadingEllipsis}
+                </div>
+              )}
+
+              <div ref={sentinelRef} className="h-px w-full" aria-hidden />
+
+              {isLoadingMore && (
+                <div className="flex items-center justify-center gap-2 py-6 text-sm text-ink-faint">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
+                  {t.common.loadingMore}
+                </div>
+              )}
+
+              {error ? (
+                <div className="flex flex-col items-center gap-1 px-4 py-5 text-center">
+                  <p role="status" className="text-sm text-ink-muted">{t.feed.failedToLoad}</p>
+                  <button type="button" disabled={isValidating || refreshing} onClick={retry}
+                    className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline disabled:opacity-50">
+                    {isValidating ? t.common.loadingEllipsis : t.common.retry}
+                  </button>
+                </div>
+              ) : hasMore && !isLoadingMore && !refreshing && (
+                <div className="px-4 py-2 text-center">
+                  <button type="button" onClick={loadMore}
+                    className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline">
+                    {t.feed.loadMore}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
-      ) : (
-        <>
-          {posts.map((p) => (
-            <PostCard key={p.id} post={p} onDeleted={handleDeleted} />
-          ))}
-
-          {!data && !error && (
-            <div className="py-6 text-center text-sm text-ink-faint">
-              {t.common.loadingEllipsis}
-            </div>
-          )}
-
-          <div ref={sentinelRef} className="h-px w-full" aria-hidden />
-
-          {isLoadingMore && (
-            <div className="flex items-center justify-center gap-2 py-6 text-sm text-ink-faint">
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
-              {t.common.loadingMore}
-            </div>
-          )}
-
-          {error ? (
-            <div className="flex flex-col items-center gap-1 px-4 py-5 text-center">
-              <p role="status" className="text-sm text-ink-muted">{t.feed.failedToLoad}</p>
-              <button type="button" disabled={isValidating || refreshing} onClick={retry}
-                className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline disabled:opacity-50">
-                {isValidating ? t.common.loadingEllipsis : t.common.retry}
-              </button>
-            </div>
-          ) : hasMore && !isLoadingMore && !refreshing && (
-            <div className="px-4 py-2 text-center">
-              <button type="button" onClick={loadMore}
-                className="min-h-11 px-4 text-sm font-semibold text-brand hover:underline">
-                {t.feed.loadMore}
-              </button>
-            </div>
-          )}
-        </>
-      )}
+      </div>
     </>
   )
 }

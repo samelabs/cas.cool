@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { checkRateLimit, consume, LIMITS, rateLimitKey } from './rate-limit'
+import { _bucketCountForTest, checkRateLimit, consume, LIMITS, MAX_BUCKETS, rateLimitKey } from './rate-limit'
 
 describe('consume (token bucket)', () => {
   it('allows up to capacity requests, then rejects', () => {
@@ -187,5 +187,12 @@ describe('deployed tier preset numbers', () => {
     expect(LIMITS.read).toEqual({ capacity: 120, perMinute: 120 })
     expect(LIMITS.write).toEqual({ capacity: 60, perMinute: 60 })
     expect(LIMITS.anon).toEqual({ capacity: 60, perMinute: 60 })
+  })
+
+  it('caps tracked buckets at MAX_BUCKETS under high-cardinality IP churn', () => {
+    for (let i = 0; i < MAX_BUCKETS + 50; i++) {
+      consume(`flood-ip-${i}`, LIMITS.anon.capacity, LIMITS.anon.perMinute)
+    }
+    expect(_bucketCountForTest()).toBeLessThanOrEqual(MAX_BUCKETS)
   })
 })

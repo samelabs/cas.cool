@@ -12,7 +12,7 @@
  *
  * Reuse design:
  * - Tier 1 (memory): per-(origin, index) XML strings, 1 h TTL, byte- and
- *   entry-bounded LRU (48 MiB / 64 entries — roughly six full shards).
+ *   entry-bounded LRU (16 MiB / 32 entries — roughly two full shards).
  *   Eviction from tier 1 loses nothing durable: tier 2 still holds the XML.
  * - Tier 2 (disk): the same XML published atomically (tmp + rename) under a
  *   regenerable cache root (`.next/cache/sitemap-shards/<origin-hash>/`,
@@ -77,10 +77,10 @@ const SHARD_TTL_MS = 60 * 60 * 1000
  *  (≤12/min, and ≤12 attempts/min even under persistent failure) regardless
  *  of request rate. */
 const COUNT_TTL_MS = 5 * 1000
-/** Hard cap on retained in-memory shard XML bytes (~6 full 7.5 MB shards). */
-const MAX_CACHED_BYTES = 48 * 1024 * 1024
+/** Hard cap on retained in-memory shard XML bytes (~2 full 7.5 MB shards). */
+const MAX_CACHED_BYTES = 16 * 1024 * 1024
 /** Hard cap on retained in-memory shard entries (bounds sweep cost and stale-origin keys). */
-const MAX_CACHED_ENTRIES = 64
+const MAX_CACHED_ENTRIES = 32
 /** Hard cap on live shard files retained on disk (oldest pruned first). */
 const MAX_DISK_FILES = 64
 /** Orphaned tmp publish files older than this are pruned. */

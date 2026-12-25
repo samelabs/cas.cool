@@ -1,2 +1,2 @@
 /** Runtime version. Keep in sync with VERSION, npm manifests and the changelog. */
-export const VERSION = '1.2.4'
+export const VERSION = '1.2.5'

@@ -1,0 +1,48 @@
+# Production systemd unit template for cascool.
+#
+# Install:
+#   sudo cp deploy/cascool.service.example /etc/systemd/system/cascool.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cascool.service
+#
+# Standard hosting contract:
+# - Single checkout/runtime directory (no multi-release directory switching).
+# - Managed directly by systemd (no PM2 wrapper).
+# - UMask=0022 ensures public media written to UPLOAD_DIR is readable by Nginx;
+#   private verification attachments are explicitly chmod 0600 by the app.
+# - Memory is bounded by systemd cgroup MemoryMax rather than an artificially
+#   low V8 --max-old-space-size cap that causes GC starvation before restart.
+
+[Unit]
+Description=CAS.cool web application (Next.js)
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/var/www/cascool
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+EnvironmentFile=/var/www/cascool/.env
+ExecStart=/var/www/cascool/node_modules/.bin/next start -H ${HOST} -p ${PORT}
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+UMask=0022
+LimitNOFILE=65536
+LimitCORE=0
+MemoryMax=1536M
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

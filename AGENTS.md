@@ -67,8 +67,8 @@ The primary audience is mobile users. Every interaction must feel as smooth as T
 - Do not keep runtime compatibility branches for retired schema or API behavior. Migrate data and update the contract directly.
 
 ### Deployment
-- Build with `npm run build`. Live CAS.cool deployments use the exact-SHA executor described in [deploy/RELEASE.md](deploy/RELEASE.md).
-- The reverse proxy serves shared public `/uploads/` and routes Next.js requests to the running release; see [deploy/README.md](deploy/README.md).
+- Standard production model: **one application directory**, **native `systemd`** (`deploy/cascool.service.example`), and **tag-triggered GitHub Actions deployment** (`.github/workflows/deploy.yml`). Do not re-introduce PM2 wrappers, multi-directory release switching, or custom release orchestrators.
+- Build with `npm run build`. See [deploy/README.md](deploy/README.md) for systemd, Nginx, and tag deployment setup.
 - **Never commit `.env`, `public/uploads/`, `logs/`, or `node_modules/`.**
 
 ### Toolchain

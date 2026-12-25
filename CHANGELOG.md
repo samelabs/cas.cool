@@ -1,10 +1,28 @@
 # Changelog
 
 All notable changes to CAS.cool are documented here.
-The open-source release is v1.0.0. Change notes are added for approved
-versioned releases; a restart or redeploy of the same version does not create
-a new release. See the [release runbook](deploy/RELEASE.md) for versioning,
-tagging and deployment.
+The open-source release is v1.0.0. Change notes are added for versioned
+releases; see [deploy/README.md](deploy/README.md) for tag-triggered
+deployment and rollback.
+
+## [1.2.5] — 2026-12-25
+
+- Standardized open-source deployment around a single application directory,
+  native `systemd` (`deploy/cascool.service.example`), an upstream-keepalive
+  Nginx template (`deploy/nginx.conf.template`), and tag-triggered GitHub
+  Actions deployment (`.github/workflows/deploy.yml`). Removed private host
+  configs, PM2 wrappers, and the legacy multi-directory release orchestrator.
+- Hardened server runtime stability: added explicit PostgreSQL pool timeouts
+  on the main pool, increased the isolated anonymous `/p/[code]` read pool
+  default from 4 to 8 (configurable via `PUBLIC_POST_POOL_MAX`), reduced
+  in-memory sitemap L1 cache from 48 MiB to 16 MiB, bounded the in-memory
+  rate-limit bucket map (`MAX_BUCKETS`), and explicitly set `0644`/`0600`
+  permissions on stored public/private uploads.
+- Redesigned mobile pull-to-refresh on the home timeline: replaced the static
+  floating spinner with a rubber-band GPU `translate3d` pull gesture, recessed
+  progress tray with armed/release feedback, docked refresh state, smooth
+  spring-back, and a subtle top bar for non-gesture refreshes (maintaining
+  zero layout shift).
 
 ## [1.2.4] — 2026-12-23
 

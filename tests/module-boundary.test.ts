@@ -127,18 +127,15 @@ describe('client navigation rule: preserve Next router history state', () => {
 })
 
 describe('browse-state rules: identity-owned cache, overlays, scroll lifecycle', () => {
-  // Feed refresh affordances must never occupy layout space: the pull
-  // indicator grew an in-flow container height while pulling and accounted
-  // for the measured pull-to-refresh CLS 0.061 (Chromium, 2026-10-28,
-  // docs/FEED-PERF.md). Both it and the new-posts banner are fixed
-  // overlays now — pin that shape against silent regression.
-  it('pull indicator and new-posts banner are fixed overlays, not in-flow', () => {
+  // Feed refresh affordances must never grow/shrink layout height in-flow:
+  // PullIndicator sits in an out-of-flow absolute tray revealed by GPU
+  // translate3d on the feed surface (CLS = 0), and NewPostsBanner is a
+  // fixed overlay.
+  it('pull indicator and new-posts banner stay out of layout flow (zero CLS)', () => {
     const src = read('src/components/posts/TimelineFeed.tsx')
-    const overlays = src.match(/pointer-events-none fixed left-1\/2 top-16 z-40/g) ?? []
-    expect(overlays.length, 'PullIndicator and NewPostsBanner must both be overlays').toBe(2)
-    expect(src, 'no element may grow/shrink a layout height in TimelineFeed').not.toMatch(
-      /style=\{\{\s*height/,
-    )
+    expect(src, 'PullIndicator uses an out-of-flow absolute tray').toMatch(/pointer-events-none absolute inset-x-0 top-0/)
+    expect(src, 'feed pull uses GPU translate3d rather than height growth').toContain('translate3d(0, ${pullDistance}px, 0)')
+    expect(src, 'NewPostsBanner remains a fixed overlay').toMatch(/pointer-events-none fixed left-1\/2 top-16 z-40/)
   })
 
   it('every infinite list owns a scroll lifecycle in the identity browse state', () => {
@@ -206,23 +203,24 @@ describe('seo, tombstone, and config convergence invariants', () => {
     expect(robots, 'robots lists sharded sitemaps').toContain('/cas/sitemap.xml')
   })
 
-  it('nginx configuration and ecosystem templates do not drift or leak private host values', () => {
+  it('deployment templates stay generic and do not leak private host values', () => {
     const nginxTemplate = read('deploy/nginx.conf.template')
     expect(nginxTemplate, 'nginx template does not statically alias /llms.txt').not.toMatch(/location\s*=\s*\/llms\.txt/)
     expect(nginxTemplate, 'nginx preserves client IP header').toContain('proxy_set_header X-Real-IP $remote_addr;')
     expect(nginxTemplate, 'nginx preserves forwarded for header').toContain('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;')
+    expect(nginxTemplate, 'nginx template contains no private cert paths').not.toContain('/etc/letsencrypt/live/cas.cool')
 
-    const nginxConcrete = read('deploy/cas.cool.nginx.conf')
-    expect(nginxConcrete, 'concrete nginx config does not statically alias /llms.txt').not.toMatch(/location\s*=\s*\/llms\.txt/)
-    expect(nginxConcrete, 'nginx config contains no private deployment paths').not.toContain('/var/www/cas.cool')
-    expect(nginxConcrete, 'nginx config contains no private cert paths').not.toContain('/etc/letsencrypt/live/cas.cool')
+    const serviceTemplate = read('deploy/cascool.service.example')
+    expect(serviceTemplate, 'systemd template sets readable UMask for public uploads').toContain('UMask=0022')
+    expect(serviceTemplate, 'systemd template does not pin an artificial 512M V8 cap').not.toContain('--max-old-space-size=512')
+
+    const deployWorkflow = read('.github/workflows/deploy.yml')
+    expect(deployWorkflow, 'deploy workflow triggers on version tags').toContain("- 'v*'")
+    expect(deployWorkflow, 'deploy workflow uses secrets rather than hardcoded IPs').toContain('secrets.DEPLOY_HOST')
 
     const agents = read('AGENTS.md')
     expect(agents, 'AGENTS.md has no pm2 restart command').not.toContain('pm2 restart cascool')
     expect(agents, 'AGENTS.md has no hardcoded RAM limit').not.toContain('3.6GB RAM')
-
-    const ecosystem = read('ecosystem.config.cjs')
-    expect(ecosystem, 'ecosystem uses relative dirname instead of hardcoded /var/www').not.toContain("'/var/www/cas.cool'")
   })
 })
 
