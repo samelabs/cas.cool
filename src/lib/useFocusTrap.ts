@@ -37,7 +37,10 @@ export function useFocusTrap(active: boolean, onClose: () => void) {
         if (focusable.length === 0) return
         const first = focusable[0]
         const last = focusable[focusable.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
+        if (document.activeElement === ref.current) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first).focus()
+        } else if (e.shiftKey && document.activeElement === first) {
           e.preventDefault()
           last.focus()
         } else if (!e.shiftKey && document.activeElement === last) {
@@ -51,16 +54,22 @@ export function useFocusTrap(active: boolean, onClose: () => void) {
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
 
-    // Move focus into the overlay when it opens.
+    // Focus the dialog container itself (not its close button) so opening via
+    // touch/pointer never paints a focus ring on "×", while Escape and Tab
+    // still operate strictly inside the modal.
     requestAnimationFrame(() => {
-      const focusable = ref.current?.querySelector<HTMLElement>(FOCUSABLE)
-      focusable?.focus()
+      const container = ref.current
+      if (!container) return
+      if (!container.hasAttribute('tabindex')) container.setAttribute('tabindex', '-1')
+      container.focus({ preventScroll: true })
     })
 
     return () => {
       document.removeEventListener('keydown', handler)
       document.body.style.overflow = prevOverflow
-      previouslyFocused?.focus()
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus({ preventScroll: true })
+      }
     }
   }, [active, onClose])
 

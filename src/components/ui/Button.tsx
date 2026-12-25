@@ -16,10 +16,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-brand-ink text-white hover:brightness-95 active:brightness-90',
-  secondary: 'bg-surface border border-line-strong text-ink hover:bg-surface-hover',
-  outline: 'bg-surface border border-brand-ink text-brand-ink hover:bg-brand-tint',
-  ghost: 'text-ink hover:bg-surface-hover',
+  primary: 'bg-brand text-white hover:bg-brand-strong active:bg-brand-ink',
+  secondary: 'bg-surface border border-line-strong text-ink hover:bg-surface-hover active:bg-surface-active/70',
+  outline: 'bg-surface border border-brand text-brand-ink hover:bg-brand-tint active:bg-brand-tint',
+  ghost: 'text-ink hover:bg-surface-hover active:bg-surface-active/70',
   danger: 'bg-danger text-white hover:bg-danger-strong',
 }
 
@@ -47,8 +47,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function button
 ) {
   const busy = loading || isLoading
   const classes = cn(
-    'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors select-none',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+    'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:active:scale-100 select-none',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
     'disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap',
     VARIANTS[variant],
     SIZES[size],

@@ -16,8 +16,8 @@
 
   /* Text */
   --color-ink: #1e293b;
-  --color-ink-muted: #415167;
-  --color-ink-faint: #596b80;
+  --color-ink-muted: #64748b;
+  --color-ink-faint: #94a3b8;
 
   /* Lines */
   --color-line: #e2e8f0;
@@ -46,7 +46,7 @@
 
 :root {
   color-scheme: light;
-  --glass-fill: 76%;
+  --glass-fill: 72%;
 
   /* Z-index scale — documented, single source of truth.
      Usage: z-[var(--z-popover)] or via Tailwind arbitrary value. */
@@ -153,6 +153,20 @@ body {
   overflow-x: clip;
 }
 
+/* Unified focus hygiene: never show browser-default blue outlines on tap,
+   click, or programmatic container focus; show a crisp brand focus ring
+   exclusively for keyboard (:focus-visible) navigation. */
+@layer base {
+  :where(a, button, input, textarea, select, summary, [tabindex]):focus {
+    outline: none;
+  }
+
+  :where(a, button, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -166,6 +180,18 @@ body {
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(12px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Overlay / backdrop fade */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Dialog / modal entrance */
+@keyframes modalIn {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 /* Popover animation */
@@ -244,24 +270,43 @@ body {
   }
 }
 
-/* Floating controls only. Content stays on opaque reading surfaces.
-   The opaque default works without backdrop-filter. The translucent fill
-   has a luminance floor so icons remain readable over dark media. */
+/* Reusable sticky header bar across all shell pages */
+@utility sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+  border-bottom: 1px solid var(--color-line);
+  background-color: rgb(255 255 255 / 0.85);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Floating controls only (bottom nav capsule, floating reply bar).
+   Opaque reading surfaces and sticky headers must NOT use glass-surface.
+   Luminous translucent glass with subtle edge sheen and an opaque fallback
+   when backdrop-filter or transparency is unavailable. */
 @utility glass-surface {
   background-color: var(--color-surface);
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 14%, transparent),
-    inset 0 2px 0 rgb(255 255 255 / 0.76),
-    0 4px 16px color-mix(in srgb, var(--color-ink) 9%, transparent);
+    inset 0 1px 0 0 rgb(255 255 255 / 0.9),
+    inset 0 0 0 1px rgb(15 23 42 / 0.08),
+    0 2px 8px rgb(15 23 42 / 0.06),
+    0 10px 28px rgb(15 23 42 / 0.10);
 
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background-color: color-mix(in srgb, var(--color-surface) var(--glass-fill), transparent);
-    -webkit-backdrop-filter: blur(16px) saturate(135%);
-    backdrop-filter: blur(16px) saturate(135%);
+    background-image: radial-gradient(
+      120% 120% at 50% 38%,
+      rgb(255 255 255 / 0.14) 0%,
+      rgb(255 255 255 / 0.30) 100%
+    );
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     background-color: var(--color-surface);
+    background-image: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

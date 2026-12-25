@@ -48,7 +48,7 @@ export default async function HomePage({
        * stays mobile-only; at md–xl the icon sidebar carries navigation
        * while this bar carries the full brand text.
        */}
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/80 backdrop-blur-md xl:hidden">
+      <header className="sticky-header xl:hidden">
         <div className="flex h-[53px] items-center px-4">
           {me ? (
             <div className="md:hidden">

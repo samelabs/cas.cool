@@ -90,7 +90,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Viewport: bottom-center on mobile (above bottom nav), bottom-right on desktop */}
       <div
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 p-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:pb-4 sm:items-end"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-[var(--z-toast)] flex flex-col items-center gap-2 p-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:pb-4 sm:items-end"
         aria-live="polite"
         aria-atomic="true"
       >

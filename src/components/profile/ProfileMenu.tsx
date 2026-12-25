@@ -58,7 +58,7 @@ export function ProfileMenu({
         ref={trigger}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="glass-surface grid size-11 place-items-center rounded-full text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
+        className="grid size-11 -mr-2 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform] duration-150 hover:bg-surface-hover hover:text-ink active:scale-90"
         aria-label={t.common.moreOptions}
       >
         <MoreIcon className="size-5" />

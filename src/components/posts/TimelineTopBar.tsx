@@ -41,13 +41,13 @@ export default function TimelineTopBar({
           <div className="mt-1 flex w-full items-center gap-3">
             <Link
               href="/login" prefetch={false}
-              className="flex-1 rounded-full bg-surface py-2.5 text-center text-base font-bold text-brand-ink ring-1 ring-brand/30 transition-colors hover:bg-brand-tint"
+              className="flex-1 rounded-full bg-surface py-2.5 text-center text-base font-bold text-brand-ink ring-1 ring-brand/30 transition-[background-color,transform] duration-150 hover:bg-brand-tint active:scale-[0.98]"
             >
               {t.auth.signIn}
             </Link>
             <Link
               href="/register" prefetch={false}
-              className="flex-1 rounded-full bg-brand-ink py-2.5 text-center text-base font-bold text-white transition-colors hover:brightness-95"
+              className="flex-1 rounded-full bg-brand py-2.5 text-center text-base font-bold text-white transition-[background-color,transform] duration-150 hover:bg-brand-strong active:scale-[0.98]"
             >
               {t.auth.signUp}
             </Link>

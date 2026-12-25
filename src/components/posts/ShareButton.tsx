@@ -176,7 +176,7 @@ export function ShareButton({
       className="group relative flex items-center gap-1 before:absolute before:-top-2 before:-bottom-2 before:left-0 before:right-0 before:content-['']"
       aria-label={t.postMenu.share}
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-full transition-colors group-hover:bg-brand-tint group-hover:text-brand">
+      <span className="flex h-9 w-9 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 group-hover:bg-brand-tint group-hover:text-brand group-active:scale-90">
         <ShareIcon className="h-[18px] w-[18px] text-ink-faint group-hover:text-brand" />
       </span>
     </button>
@@ -236,17 +236,17 @@ function ShareOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={t.postMenu.share}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4 animate-[fadeIn_160ms_ease-out] outline-none"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
-      <div className="w-full max-w-[360px] animate-[sharePanelIn_200ms_ease-out] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl">
+      <div className="w-full max-w-[360px] animate-[modalIn_180ms_cubic-bezier(0.22,1,0.36,1)] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
+        <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
           <h2 className="text-base font-bold text-ink">{t.postMenu.share}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="grid h-7 w-7 place-items-center rounded-full text-ink-faint transition-colors hover:bg-surface-hover hover:text-ink"
+            className="grid h-10 w-10 -mr-1.5 place-items-center rounded-full text-ink-faint transition-[background-color,color,transform] duration-150 hover:bg-surface-hover hover:text-ink active:scale-90"
             aria-label={t.common.close}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4" strokeLinecap="round">
@@ -262,7 +262,7 @@ function ShareOverlay({
               key={target.key}
               type="button"
               onClick={() => onShare(target)}
-              className="flex flex-col items-center gap-1.5 rounded-xl p-2 transition-colors hover:bg-surface-hover active:bg-surface-hover"
+              className="flex flex-col items-center gap-1.5 rounded-xl p-2 transition-[background-color,transform] duration-150 hover:bg-surface-hover active:scale-95 active:bg-surface-active/60"
             >
               <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-hover text-ink-muted">
                 {target.icon}

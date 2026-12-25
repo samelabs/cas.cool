@@ -54,7 +54,7 @@ export default async function AboutPage() {
                 </div>
               </li>
               <li className="flex gap-3">
-                <span className="text-orange-400"><RepostIcon className="h-5 w-5" /></span>
+                <span className="text-warning"><RepostIcon className="h-5 w-5" /></span>
                 <div>
                   <strong className="text-ink">{t.about.quoteRepost}</strong>
                   <p className="text-sm text-ink-faint">

@@ -5,6 +5,23 @@ The open-source release is v1.0.0. Change notes are added for versioned
 releases; see [deploy/README.md](deploy/README.md) for tag-triggered
 deployment and rollback.
 
+## [1.2.6] — 2026-12-25
+
+- Restored the unified emerald brand theme (`#10b981`) and airy text/glass
+  hierarchy across primary buttons, the mobile bottom navigation bar, and the
+  floating compose button, resolving the dual-green drift introduced in v1.2.4.
+- Fixed mobile left drawer and modal focus behavior: dialogs now focus their
+  own container (`tabIndex=-1`) instead of auto-focusing the close button on
+  tap, eliminating unwanted browser-default blue focus rings while preserving
+  keyboard focus containment and Escape/Tab navigation. Added global
+  `:focus-visible` brand focus rules.
+- Polished frontend motion and style consistency: added smooth GPU slide-in/out
+  and swipe-left-to-close on `MobileMenuDrawer`, unified modal/backdrop
+  animations and z-index tokens (`ImageModal`, `ShareButton`, `ReportDialog`,
+  `Toast`, `MobileReplyBar`), standardized sticky headers and flat header
+  controls, prevented scroll jumps on modal close (`preventScroll`), and added
+  consistent tactile press feedback across interactive controls.
+
 ## [1.2.5] — 2026-12-25
 
 - Standardized open-source deployment around a single application directory,

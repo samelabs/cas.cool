@@ -16,8 +16,6 @@ export interface ImageModalProps {
   onClose: () => void
 }
 
-const Z = 9999
-
 /**
  * Full-screen image viewer / lightbox.
  *
@@ -87,16 +85,14 @@ export function ImageModal({ images, startIndex = 0, onClose }: ImageModalProps)
       onClick={onClose}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
-      className="fixed inset-0 flex items-center justify-center bg-black/90 p-4 animate-in fade-in"
-      style={{ zIndex: Z }}
+      className="fixed inset-0 z-[var(--z-image-modal)] flex items-center justify-center bg-black/90 p-4 animate-[fadeIn_160ms_ease-out] outline-none"
     >
       {/* Close button */}
       <button
         type="button"
         onClick={onClose}
         aria-label={t.common.close}
-        className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
-        style={{ zIndex: Z + 1 }}
+        className="absolute right-4 top-[calc(env(safe-area-inset-top)+1rem)] z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-[background-color,transform] duration-150 hover:bg-white/20 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
       >
         <XIcon className="h-6 w-6" />
       </button>
@@ -112,10 +108,9 @@ export function ImageModal({ images, startIndex = 0, onClose }: ImageModalProps)
           disabled={!hasPrev}
           aria-label={t.common.previous}
           className={cn(
-            'absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40 sm:left-5',
-            !hasPrev && 'cursor-default opacity-30 hover:bg-white/10',
+            'absolute left-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-[background-color,transform] duration-150 hover:bg-white/20 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:left-5',
+            !hasPrev && 'cursor-default opacity-30 hover:bg-white/10 active:scale-100',
           )}
-          style={{ zIndex: Z + 1 }}
         >
           <ChevronLeftIcon className="h-7 w-7" />
         </button>
@@ -132,10 +127,9 @@ export function ImageModal({ images, startIndex = 0, onClose }: ImageModalProps)
           disabled={!hasNext}
           aria-label={t.common.next}
           className={cn(
-            'absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40 sm:right-5',
-            !hasNext && 'cursor-default opacity-30 hover:bg-white/10',
+            'absolute right-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-[background-color,transform] duration-150 hover:bg-white/20 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:right-5',
+            !hasNext && 'cursor-default opacity-30 hover:bg-white/10 active:scale-100',
           )}
-          style={{ zIndex: Z + 1 }}
         >
           <ChevronRightIcon className="h-7 w-7" />
         </button>
@@ -155,8 +149,7 @@ export function ImageModal({ images, startIndex = 0, onClose }: ImageModalProps)
       {/* Counter */}
       {count > 1 && (
         <div
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-sm font-medium text-white tabular-nums"
-          style={{ zIndex: Z + 1 }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-sm font-medium text-white tabular-nums"
         >
           {index + 1} / {count}
         </div>

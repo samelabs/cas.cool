@@ -142,9 +142,9 @@ export default async function ProfilePage({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/80 px-4 backdrop-blur-md">
+      <header className="sticky-header px-4">
         <div className="flex h-[53px] items-center gap-4">
-          <PublicBackLink className="glass-surface grid size-11 shrink-0 place-items-center rounded-full hover:bg-surface-hover/70">
+          <PublicBackLink className="grid size-11 -ml-2 shrink-0 place-items-center rounded-full text-ink transition-[background-color,transform] duration-150 hover:bg-surface-hover active:scale-90">
             <ChevronLeftIcon className="size-5" />
           </PublicBackLink>
           <div className="min-w-0 flex-1">
@@ -188,13 +188,9 @@ export default async function ProfilePage({
               </>
             ) : (
               <>
-                <Link
-                  prefetch={false}
-                  href={`/messages/new?to=${user.id}`}
-                  className="inline-flex h-9 items-center justify-center rounded-full border border-line-strong bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface-hover"
-                >
+                <Button href={`/messages/new?to=${user.id}`} variant="secondary" size="sm">
                   {t.profile.message}
-                </Link>
+                </Button>
                 <FollowButton
                   key={user.id}
                   targetUser={user}

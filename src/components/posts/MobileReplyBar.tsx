@@ -138,7 +138,7 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
     <div aria-hidden className="md:hidden" style={{ height: barHeight + 8 }} />
     <div
       ref={barRef}
-      className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-40 md:hidden"
+      className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-[var(--z-reply-bar)] md:hidden"
       style={anchorTopPx != null ? { top: `${anchorTopPx}px`, bottom: 'auto' } : undefined}
     >
       <button
@@ -150,7 +150,7 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
         aria-expanded={expanded}
         aria-controls={editorId}
         className={cn(
-          'glass-surface mx-auto min-h-12 w-[calc(100%_-_2rem)] max-w-[568px] items-center gap-3 rounded-full px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-brand',
+          'glass-surface mx-auto min-h-12 w-[calc(100%_-_2rem)] max-w-[568px] items-center gap-3 rounded-full px-3 py-2 text-left transition-transform duration-150 active:scale-[0.99]',
           expanded ? 'hidden' : 'flex',
         )}
       >
@@ -159,7 +159,7 @@ export default function MobileReplyBar({ target, author, composer }: Omit<ReplyE
           {prompt}
         </span>
       </button>
-      <div id={editorId} hidden={!expanded} className="glass-surface mx-auto w-[calc(100%_-_2rem)] max-w-[568px] overflow-y-auto overscroll-contain rounded-3xl p-3"
+      <div id={editorId} hidden={!expanded} className="glass-surface mx-auto w-[calc(100%_-_2rem)] max-w-[568px] overflow-y-auto overscroll-contain rounded-3xl p-3 animate-[modalIn_160ms_ease-out]"
         style={availableHeight != null ? { maxHeight: availableHeight } : undefined}>
         {expanded && <ReplyEditor target={target} author={author} composer={composer} onClose={closeBar} />}
       </div>

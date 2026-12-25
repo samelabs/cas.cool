@@ -43,10 +43,10 @@ export default function PageHeader({
   heading = true,
 }: PageHeaderProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-surface/80 backdrop-blur-md">
+    <header className="sticky-header">
       <div className="relative flex items-center gap-4 px-4 h-[53px]">
         {publicBack ? (
-          <PublicBackLink className="grid place-items-center w-11 h-11 -ml-2 rounded-full text-ink hover:bg-surface-hover shrink-0">
+          <PublicBackLink className="grid place-items-center w-11 h-11 -ml-2 rounded-full text-ink transition-[background-color,transform] duration-150 hover:bg-surface-hover active:scale-90 shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </PublicBackLink>
         ) : backHref && (
@@ -54,7 +54,7 @@ export default function PageHeader({
             prefetch={false}
             href={backHref}
             aria-label={t.common.back}
-            className="grid place-items-center w-11 h-11 -ml-2 rounded-full text-ink hover:bg-surface-hover shrink-0"
+            className="grid place-items-center w-11 h-11 -ml-2 rounded-full text-ink transition-[background-color,transform] duration-150 hover:bg-surface-hover active:scale-90 shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>

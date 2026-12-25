@@ -117,7 +117,7 @@ const MAX_IMAGES = 4
 const imgClass =
   'h-full w-full object-cover transition-opacity duration-150 hover:opacity-90'
 const cellClass =
-  'relative block w-full cursor-pointer overflow-hidden focus:outline-none focus:ring-2 focus:ring-brand/60'
+  'relative block w-full cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/70'
 
 /**
  * Multi-image grid (Twitter/X style).

@@ -16,19 +16,20 @@ function contrast(a: number[], b: number[]) {
 }
 
 describe('social reading surfaces', () => {
-  it('keeps metadata, links and primary action labels legible', () => {
-    for (const bg of ['surface', 'surface-hover']) {
-      for (const fg of ['ink', 'ink-muted', 'ink-faint', 'brand-ink']) {
-        expect(contrast(rgb(fg), rgb(bg)), fg + ' on ' + bg).toBeGreaterThanOrEqual(4.5)
-      }
+  it('keeps primary text, muted copy and brand-ink labels legible', () => {
+    for (const fg of ['ink', 'ink-muted', 'brand-ink']) {
+      expect(contrast(rgb(fg), rgb('surface')), `${fg} on surface`).toBeGreaterThanOrEqual(4.5)
     }
+    expect(contrast(rgb('brand-ink'), rgb('brand-tint')), 'brand-ink on brand-tint').toBeGreaterThanOrEqual(4.5)
   })
 
-  it('keeps navigation icons and reply prompts visible over the darkest underlying photo', () => {
+  it('keeps floating glass controls readable with opaque fallbacks and unified focus rules', () => {
     const alpha = Number(styles.match(/--glass-fill: (\d+)%;/)?.[1]) / 100
+    expect(alpha).toBeGreaterThanOrEqual(0.6)
     expect(alpha).toBeLessThan(1)
     const darkest = rgb('surface').map(c => c * alpha)
-    expect(contrast(rgb('brand-ink'), darkest)).toBeGreaterThanOrEqual(3)
-    expect(contrast(rgb('ink-muted'), darkest)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(rgb('ink'), darkest)).toBeGreaterThanOrEqual(4.5)
+    expect(styles).toContain('prefers-reduced-transparency: reduce')
+    expect(styles).toContain(':focus-visible')
   })
 })

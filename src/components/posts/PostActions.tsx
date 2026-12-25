@@ -47,7 +47,7 @@ function ActionButton({
     <>
       <span
         className={cn(
-          'flex h-9 w-9 items-center justify-center rounded-full transition-colors',
+          'flex h-9 w-9 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 group-active:scale-90',
           hoverClass,
           active && activeClass,
         )}
@@ -447,7 +447,7 @@ export function PostActions({ post, hideComment = false, hideRepost = false }: P
         loading={bookmarkPending}
         onClick={toggleBookmark}
         activeClass="text-brand"
-        hoverClass="group-hover:bg-brand/10 group-hover:text-brand"
+        hoverClass="group-hover:bg-brand-tint group-hover:text-brand"
       >
         <BookmarkIcon className={cn('h-[18px] w-[18px]', bookmarked ? 'text-brand' : 'text-ink-faint')} filled={bookmarked} />
       </ActionButton>

@@ -52,17 +52,17 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
       <nav className="glass-capsule md:hidden">
         <Link
           href="/"
-          className="flex h-14 w-14 items-center justify-center"
+          className="flex h-14 w-14 items-center justify-center rounded-full transition-transform duration-150 active:scale-90 focus-visible:-outline-offset-2"
           aria-label={t.nav.home}
         >
-          <HomeIcon className="h-6 w-6 text-ink-faint" />
+          <HomeIcon className="h-6 w-6 text-ink-faint transition-colors hover:text-ink" />
         </Link>
         <Link
           href="/explore"
-          className="flex h-14 w-14 items-center justify-center"
+          className="flex h-14 w-14 items-center justify-center rounded-full transition-transform duration-150 active:scale-90 focus-visible:-outline-offset-2"
           aria-label={t.nav.explore}
         >
-          <SearchIcon className="h-6 w-6 text-ink-faint" />
+          <SearchIcon className="h-6 w-6 text-ink-faint transition-colors hover:text-ink" />
         </Link>
       </nav>
     </div>

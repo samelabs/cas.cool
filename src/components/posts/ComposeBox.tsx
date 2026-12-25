@@ -446,7 +446,7 @@ export function ComposeBox({
     <div className="flex h-full min-h-0 w-full flex-col">
       <header className="relative flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
         <button type="button" onClick={onCancel} disabled={submitting}
-          className="glass-surface min-h-11 rounded-full px-4 font-semibold text-ink disabled:opacity-50">{t.common.cancel}</button>
+          className="min-h-11 rounded-full px-3 -ml-2 font-semibold text-ink-muted transition-[background-color,color,transform] duration-150 hover:bg-surface-hover hover:text-ink active:scale-95 disabled:opacity-50">{t.common.cancel}</button>
         <h2 id="mobile-compose-title" className="sr-only">{t.compose.newPost}</h2>
         {submitButton}
       </header>

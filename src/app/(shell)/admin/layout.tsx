@@ -23,9 +23,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/80 backdrop-blur-md">
+      <header className="sticky-header">
         <div className="relative flex h-[53px] items-center gap-4 px-4">
-          <Link href="/" className="grid h-9 w-9 place-items-center rounded-full hover:bg-surface-hover">
+          <Link href="/" aria-label={t.common.back} className="grid h-11 w-11 -ml-2 place-items-center rounded-full text-ink transition-[background-color,transform] duration-150 hover:bg-surface-hover active:scale-90">
             <ArrowLeft />
           </Link>
           <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 max-w-[60%] text-center">

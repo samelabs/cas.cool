@@ -79,12 +79,12 @@ export function ReportDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4 animate-[fadeIn_160ms_ease-out]"
       onClick={onClose}
     >
       <div
         ref={trapRef}
-        className="w-full max-w-md rounded-2xl bg-surface shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-line-strong bg-surface shadow-2xl animate-[modalIn_180ms_cubic-bezier(0.22,1,0.36,1)] outline-none"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -137,7 +137,7 @@ export function ReportDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full px-4 py-2 text-sm font-semibold text-ink-muted transition-colors hover:bg-surface-hover"
+            className="rounded-full px-4 py-2 text-sm font-semibold text-ink-muted transition-[background-color,transform] duration-150 hover:bg-surface-hover active:scale-[0.98]"
           >
             {t.common.cancel}
           </button>
@@ -145,7 +145,7 @@ export function ReportDialog({
             type="button"
             onClick={handleSubmit}
             disabled={!reason || submitting}
-            className="rounded-full bg-danger px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-danger-strong disabled:opacity-40"
+            className="rounded-full bg-danger px-5 py-2 text-sm font-bold text-white transition-[background-color,transform] duration-150 hover:bg-danger-strong active:scale-[0.98] disabled:opacity-40"
           >
             {submitting ? t.common.submitting : t.report.submit}
           </button>

@@ -48,7 +48,7 @@ export function Tabs({ tabs, value, onChange, className }: TabsProps) {
             onKeyDown={(e) => onKeyDown(e, index)}
             className={cn(
               'relative flex-1 flex items-center justify-center gap-2 py-4 text-base font-medium transition-colors',
-              'hover:bg-surface-hover',
+              'hover:bg-surface-hover active:bg-surface-active/60',
               active ? 'text-ink' : 'text-ink-faint',
             )}
           >
